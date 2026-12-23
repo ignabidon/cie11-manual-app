@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -9,98 +9,74 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import { DiagnosisDetailModal } from './src/components/DiagnosisDetailModal';
-import { ApiSettingsScreen } from './src/screens/ApiSettingsScreen';
+import { AboutScreen } from './src/screens/AboutScreen';
 import { BookmarksScreen } from './src/screens/BookmarksScreen';
-import { ChaptersScreen } from './src/screens/ChaptersScreen';
+import { ExploreScreen } from './src/screens/ExploreScreen';
 import { SearchScreen } from './src/screens/SearchScreen';
-import { getEntityByCode } from './src/services/hybridRepository';
-import { fetchWhoEntityDetails, isWhoApiConfigured } from './src/services/whoIcd11Api';
+import { DATABASE_NAME, getByCodes, getEntity } from './src/services/catalog';
 import {
-  cacheWhoEntity,
-  DEFAULT_WHO_CONFIG,
   loadBookmarkCodes,
-  loadCachedWhoEntities,
   loadRecentConsultations,
-  loadWhoApiConfig,
   recordRecentConsultation,
+  removeLegacyApiData,
   saveBookmarkCodes,
-  saveWhoApiConfig,
 } from './src/storage/localStore';
 import { DARK_PALETTE, LIGHT_PALETTE } from './src/theme/colors';
-import { ICD11Entity, RecentConsultation, WHOApiCredentials } from './src/types/icd11';
+import { Entity, RecentConsultation } from './src/types/icd11';
 
-type TabKey = 'search' | 'chapters' | 'bookmarks' | 'api';
+type TabKey = 'search' | 'chapters' | 'bookmarks' | 'about';
+
+const DATABASE_ASSET = { assetId: require('./assets/cie11-mms-es.db') };
 
 function MainAppContent() {
+  const db = useSQLiteContext();
   const systemScheme = useColorScheme();
   const [themeOverride, setThemeOverride] = useState<'light' | 'dark' | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('search');
-  const [selectedEntity, setSelectedEntity] = useState<ICD11Entity | null>(null);
+  const [selectedEntity, setSelectedEntity] = useState<Entity | null>(null);
   const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
   const [bookmarkCodes, setBookmarkCodes] = useState<string[]>([]);
   const [recentList, setRecentList] = useState<RecentConsultation[]>([]);
-  const [apiConfig, setApiConfig] = useState<WHOApiCredentials>(DEFAULT_WHO_CONFIG);
-  const [cachedEntities, setCachedEntities] = useState<Record<string, ICD11Entity>>({});
 
   const effectiveScheme = themeOverride ?? (systemScheme === 'dark' ? 'dark' : 'light');
   const palette = effectiveScheme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
 
   useEffect(() => {
     (async () => {
-      const [savedBookmarks, savedRecent, savedConfig, savedCache] = await Promise.all([
+      const [savedBookmarks, savedRecent] = await Promise.all([
         loadBookmarkCodes(),
         loadRecentConsultations(),
-        loadWhoApiConfig(),
-        loadCachedWhoEntities(),
+        removeLegacyApiData(),
       ]);
       setBookmarkCodes(savedBookmarks);
       setRecentList(savedRecent);
-      setApiConfig(savedConfig);
-      setCachedEntities(savedCache);
     })();
   }, []);
 
-  const handleOpenEntity = async (entity: ICD11Entity) => {
+  const handleOpenEntity = async (id: number) => {
     setNavigationNotice(null);
+    const entity = await getEntity(db, id);
+    if (!entity) return;
     setSelectedEntity(entity);
-    const updatedRecent = await recordRecentConsultation({
-      code: entity.code,
-      title: entity.title,
-      chapterNumber: entity.chapterNumber,
-    });
-    setRecentList(updatedRecent);
-
-    // Si proviene de búsqueda resumida OMS API, hidrata detalles completos en segundo plano
-    if (entity.source === 'who-api' && isWhoApiConfigured(apiConfig)) {
-      try {
-        const detailed = await fetchWhoEntityDetails(entity.id, apiConfig);
-        if (detailed) {
-          await cacheWhoEntity(detailed);
-          setCachedEntities((prev) => ({ ...prev, [detailed.code.toUpperCase()]: detailed }));
-          setSelectedEntity((current) =>
-            current && current.code === entity.code ? detailed : current
-          );
-        }
-      } catch {
-        // Mantiene la entidad resumida si no hay conectividad momentánea
-      }
+    if (entity.kind === 'category' && entity.code) {
+      setRecentList(
+        await recordRecentConsultation({
+          code: entity.code,
+          title: entity.title,
+          chapterNumber: entity.chapter,
+        })
+      );
     }
   };
 
-  const handleNavigateToCode = async (code: string) => {
-    setNavigationNotice(null);
-    let target: ICD11Entity | undefined;
-    try {
-      target = await getEntityByCode(code, apiConfig);
-    } catch {
-      setNavigationNotice(`No se pudo consultar ${code}. Revise la conexión e intente de nuevo.`);
-      return;
-    }
-    if (target) {
-      await handleOpenEntity(target);
+  const handleOpenCode = async (code: string) => {
+    const [match] = await getByCodes(db, [code]);
+    if (match) {
+      await handleOpenEntity(match.id);
     } else {
-      setNavigationNotice(`El código ${code} todavía no está disponible en la app.`);
+      setNavigationNotice(`El código ${code} no existe en la versión 2026-01 de la CIE-11.`);
     }
   };
 
@@ -113,11 +89,6 @@ function MainAppContent() {
     await saveBookmarkCodes(next);
   };
 
-  const handleSaveApiConfig = async (nextConfig: WHOApiCredentials) => {
-    setApiConfig(nextConfig);
-    await saveWhoApiConfig(nextConfig);
-  };
-
   const tabs: Array<{
     key: TabKey;
     label: string;
@@ -127,7 +98,7 @@ function MainAppContent() {
     { key: 'search', label: 'Buscar', icon: 'search-outline', activeIcon: 'search' },
     { key: 'chapters', label: 'Capítulos', icon: 'library-outline', activeIcon: 'library' },
     { key: 'bookmarks', label: 'Guardados', icon: 'bookmark-outline', activeIcon: 'bookmark' },
-    { key: 'api', label: 'OMS API', icon: 'options-outline', activeIcon: 'options' },
+    { key: 'about', label: 'Acerca de', icon: 'information-circle-outline', activeIcon: 'information-circle' },
   ];
 
   return (
@@ -171,12 +142,6 @@ function MainAppContent() {
         </Pressable>
       </View>
 
-      <View style={[styles.sampleNotice, { backgroundColor: palette.warningBg }]}>
-        <Text style={[styles.sampleNoticeText, { color: palette.warningText }]}>
-          Prototipo con una muestra de códigos sin validar. No usar para codificar ni para decisiones clínicas.
-        </Text>
-      </View>
-
       {navigationNotice && !selectedEntity && (
         <Text
           accessibilityRole="alert"
@@ -191,32 +156,24 @@ function MainAppContent() {
         {activeTab === 'search' && (
           <SearchScreen
             palette={palette}
-            apiConfig={apiConfig}
             bookmarkCodes={bookmarkCodes}
-            onSelectEntity={handleOpenEntity}
+            onOpenEntity={handleOpenEntity}
             onToggleBookmark={handleToggleBookmark}
           />
         )}
         {activeTab === 'chapters' && (
-          <ChaptersScreen palette={palette} onSelectEntity={handleOpenEntity} />
+          <ExploreScreen palette={palette} onOpenEntity={handleOpenEntity} />
         )}
         {activeTab === 'bookmarks' && (
           <BookmarksScreen
             palette={palette}
             bookmarkCodes={bookmarkCodes}
             recentConsultations={recentList}
-            cachedEntities={cachedEntities}
-            onOpenCode={handleNavigateToCode}
+            onOpenCode={handleOpenCode}
             onToggleBookmark={handleToggleBookmark}
           />
         )}
-        {activeTab === 'api' && (
-          <ApiSettingsScreen
-            palette={palette}
-            config={apiConfig}
-            onSaveConfig={handleSaveApiConfig}
-          />
-        )}
+        {activeTab === 'about' && <AboutScreen palette={palette} />}
       </View>
 
       {/* Barra de navegación inferior móvil */}
@@ -263,24 +220,38 @@ function MainAppContent() {
       {/* Modal de ficha diagnóstica CIE-11 */}
       <DiagnosisDetailModal
         entity={selectedEntity}
-        isBookmarked={selectedEntity ? bookmarkCodes.includes(selectedEntity.code) : false}
+        isBookmarked={selectedEntity?.code ? bookmarkCodes.includes(selectedEntity.code) : false}
         palette={palette}
-        notice={navigationNotice}
-        onClose={() => {
-          setSelectedEntity(null);
-          setNavigationNotice(null);
-        }}
+        onClose={() => setSelectedEntity(null)}
         onToggleBookmark={handleToggleBookmark}
-        onNavigateToCode={handleNavigateToCode}
+        onOpenEntity={handleOpenEntity}
       />
     </SafeAreaView>
   );
 }
 
 export default function App() {
+  const [loadError, setLoadError] = useState(false);
+  const handleLoadError = useCallback(() => setLoadError(true), []);
+
   return (
     <SafeAreaProvider>
-      <MainAppContent />
+      {loadError ? (
+        <View style={styles.loading}>
+          <Text style={styles.loadingText}>
+            No se pudo abrir la CIE-11 guardada en el dispositivo. Verifique que haya espacio libre y
+            vuelva a abrir la app.
+          </Text>
+        </View>
+      ) : (
+        <SQLiteProvider
+          databaseName={DATABASE_NAME}
+          assetSource={DATABASE_ASSET}
+          onError={handleLoadError}
+        >
+          <MainAppContent />
+        </SQLiteProvider>
+      )}
     </SafeAreaProvider>
   );
 }
@@ -329,13 +300,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sampleNotice: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 32,
   },
-  sampleNoticeText: {
-    fontSize: 12,
-    fontWeight: '600',
+  loadingText: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
   },
   navigationNotice: {
     paddingHorizontal: 16,

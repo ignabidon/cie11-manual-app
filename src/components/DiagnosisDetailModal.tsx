@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -10,100 +10,93 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  formatClusterCode,
-  getChapterByNumber,
-  getChildEntities,
-  getPostcoordinationOptionsForEntity,
-} from '../services/hybridRepository';
+import { useSQLiteContext } from 'expo-sqlite';
+import { CHAPTER_STYLES } from '../data/chapterStyles';
+import { formatCluster, getChildren, toggleValue } from '../services/catalog';
 import { AppPalette } from '../theme/colors';
-import { ICD11Entity, PostcoordinationOption } from '../types/icd11';
+import {
+  Entity,
+  EntityKind,
+  EntityReference,
+  EntitySummary,
+  PostcoordinationAxis,
+  SelectedValue,
+} from '../types/icd11';
+import { AxisPicker } from './AxisPicker';
+import { Postcoordination } from './Postcoordination';
 
 interface DiagnosisDetailModalProps {
-  entity: ICD11Entity | null;
+  entity: Entity | null;
   isBookmarked: boolean;
   palette: AppPalette;
-  /** Aviso cuando no se pudo abrir un código enlazado */
-  notice?: string | null;
   onClose: () => void;
   onToggleBookmark: (code: string) => void;
-  onNavigateToCode: (code: string) => void;
+  onOpenEntity: (id: number) => void;
 }
 
-const AXIS_LABELS: Record<string, string> = {
-  severity: 'Gravedad (Cap. X)',
-  laterality: 'Lateralidad anatómica',
-  temporality: 'Curso temporal',
-  diagnosisTiming: 'Momento diagnóstico',
-  manifestation: 'Manifestación clínica',
+const KIND_LABELS: Record<EntityKind, string> = {
+  chapter: 'Capítulo',
+  block: 'Bloque',
+  window: 'Agrupación',
+  category: 'Categoría',
 };
+
+const MAX_INDEX_TERMS = 30;
 
 export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
   entity,
   isBookmarked,
   palette,
-  notice,
   onClose,
   onToggleBookmark,
-  onNavigateToCode,
+  onOpenEntity,
 }) => {
-  const [selectedExtensions, setSelectedExtensions] = useState<PostcoordinationOption[]>([]);
+  const db = useSQLiteContext();
+  const [selected, setSelected] = useState<SelectedValue[]>([]);
+  const [openAxis, setOpenAxis] = useState<PostcoordinationAxis | null>(null);
+  const [children, setChildren] = useState<EntitySummary[]>([]);
+  const [showAllTerms, setShowAllTerms] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
+  const entityId = entity?.id;
 
   useEffect(() => {
-    setSelectedExtensions([]);
+    setSelected([]);
+    setOpenAxis(null);
+    setChildren([]);
+    setShowAllTerms(false);
     setCopiedNotice(false);
-  }, [entity?.code]);
-
-  const chapter = useMemo(
-    () => (entity ? getChapterByNumber(entity.chapterNumber) : undefined),
-    [entity]
-  );
-
-  const childEntities = useMemo(
-    () => (entity ? getChildEntities(entity.code) : []),
-    [entity]
-  );
-
-  const axisOptions = useMemo(
-    () => (entity ? getPostcoordinationOptionsForEntity(entity) : {}),
-    [entity]
-  );
+    if (entityId === undefined) return;
+    let active = true;
+    getChildren(db, entityId).then((next) => {
+      if (active) setChildren(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [db, entityId]);
 
   if (!entity) return null;
 
-  const isOfficial = entity.source === 'who-api';
-
-  const finalCode = formatClusterCode({
-    stemCode: entity.code,
-    stemTitle: entity.title,
-    extensions: selectedExtensions,
-    linkedStemCodes: [],
-  });
-
-  const toggleExtension = (option: PostcoordinationOption) => {
-    setSelectedExtensions((prev) => {
-      const exists = prev.some((item) => item.code === option.code);
-      if (exists) {
-        return prev.filter((item) => item.code !== option.code);
-      }
-      // Reemplaza otra opción del mismo eje (ej. Leve -> Grave)
-      const withoutSameAxis = prev.filter((item) => item.axis !== option.axis);
-      return [...withoutSameAxis, option];
-    });
-  };
+  const code = entity.kind === 'category' ? entity.code : null;
+  const finalCode = code ? formatCluster(code, selected) : null;
+  const heading = finalCode ?? entity.codeRange;
+  const indexTerms = showAllTerms ? entity.indexTerms : entity.indexTerms.slice(0, MAX_INDEX_TERMS);
 
   const handleShareOrCopy = async () => {
-    const summary = `${finalCode} — ${entity.title}\nCapítulo ${entity.chapterNumber}: ${chapter?.title ?? ''}\n${isOfficial ? 'Definición de la OMS' : 'Resumen no oficial, sin validar'}: ${entity.definition}`;
+    const lines = [
+      [finalCode, entity.title].filter(Boolean).join(' - '),
+      ...selected.map((item) => `${item.code}: ${item.title}`),
+    ];
+    const summary = `${lines.join('\n')}\nFuente: CIE-11, OMS, versión 2026-01. ${entity.uri}`;
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(`${finalCode} - ${entity.title}`);
+      await navigator.clipboard.writeText(summary);
       setCopiedNotice(true);
       setTimeout(() => setCopiedNotice(false), 2200);
       return;
     }
     try {
       await Share.share({
-        title: `CIE-11 ${finalCode}`,
+        title: `CIE-11 ${finalCode ?? entity.title}`,
         message: summary,
       });
     } catch {
@@ -111,14 +104,38 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
     }
   };
 
-  const axisEntries = Object.entries(axisOptions);
+  const renderReferences = (title: string, items: EntityReference[]) =>
+    items.length > 0 ? (
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: palette.surface, borderColor: palette.border },
+        ]}
+      >
+        <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>{title}</Text>
+        {items.map((item, idx) => (
+          <Pressable
+            key={`${item.label}-${idx}`}
+            disabled={item.id === null}
+            onPress={() => item.id !== null && onOpenEntity(item.id)}
+            accessibilityRole={item.id !== null ? 'link' : undefined}
+            style={[styles.childRow, { borderTopColor: palette.border }]}
+          >
+            <Text style={[styles.childTitle, { color: palette.textPrimary }]}>{item.label}</Text>
+            {item.id !== null ? (
+              <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
+            ) : null}
+          </Pressable>
+        ))}
+      </View>
+    ) : null;
 
   return (
     <Modal
       visible={Boolean(entity)}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      onRequestClose={() => (openAxis ? setOpenAxis(null) : onClose())}
     >
       <View style={[styles.container, { backgroundColor: palette.background }]}>
         {/* Barra superior de la ficha */}
@@ -139,23 +156,25 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
 
           <View style={styles.headerCenter}>
             <Text style={[styles.headerSubtitle, { color: palette.textMuted }]} numberOfLines={1}>
-              Cap. {entity.chapterNumber} · {chapter?.shortTitle ?? 'CIE-11 MMS'}
+              Cap. {entity.chapter} · {CHAPTER_STYLES[entity.chapter]?.shortTitle}
             </Text>
           </View>
 
           <View style={styles.headerActions}>
-            <Pressable
-              onPress={() => onToggleBookmark(entity.code)}
-              style={styles.iconBtn}
-              accessibilityRole="button"
-              accessibilityLabel={isBookmarked ? 'Quitar de guardados' : 'Guardar diagnóstico'}
-            >
-              <Ionicons
-                name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
-                size={22}
-                color={isBookmarked ? palette.primary : palette.textPrimary}
-              />
-            </Pressable>
+            {code ? (
+              <Pressable
+                onPress={() => onToggleBookmark(code)}
+                style={styles.iconBtn}
+                accessibilityRole="button"
+                accessibilityLabel={isBookmarked ? 'Quitar de guardados' : 'Guardar diagnóstico'}
+              >
+                <Ionicons
+                  name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+                  size={22}
+                  color={isBookmarked ? palette.primary : palette.textPrimary}
+                />
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={handleShareOrCopy}
               style={styles.iconBtn}
@@ -167,18 +186,6 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
           </View>
         </View>
 
-        {notice ? (
-          <Text
-            accessibilityRole="alert"
-            style={[
-              styles.noticeBanner,
-              { backgroundColor: palette.warningBg, color: palette.warningText },
-            ]}
-          >
-            {notice}
-          </Text>
-        ) : null}
-
         <ScrollView contentContainerStyle={styles.scrollContent}>
           {/* Cabecera del código y título */}
           <View
@@ -188,23 +195,14 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
             ]}
           >
             <View style={styles.badgeRow}>
-              <View style={[styles.codePill, { backgroundColor: palette.codeBg }]}>
-                <Text style={[styles.codePillText, { color: palette.codeText }]}>{finalCode}</Text>
-              </View>
+              {heading ? (
+                <View style={[styles.codePill, { backgroundColor: palette.codeBg }]}>
+                  <Text style={[styles.codePillText, { color: palette.codeText }]}>{heading}</Text>
+                </View>
+              ) : null}
               <View style={[styles.levelBadge, { backgroundColor: palette.primarySoft }]}>
                 <Text style={[styles.levelBadgeText, { color: palette.primary }]}>
-                  {entity.level === 'block'
-                    ? 'Bloque jerárquico'
-                    : entity.level === 'subcategory'
-                      ? 'Subcategoría'
-                      : entity.level === 'extension'
-                        ? 'Extensión Cap. X'
-                        : 'Categoría clínica'}
-                </Text>
-              </View>
-              <View style={[styles.sourceBadge, { backgroundColor: palette.surfaceMuted }]}>
-                <Text style={[styles.sourceBadgeText, { color: palette.textSecondary }]}>
-                  {entity.source === 'who-api' ? 'OMS API' : 'Offline ES'}
+                  {KIND_LABELS[entity.kind]}
                 </Text>
               </View>
             </View>
@@ -213,37 +211,45 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
 
             {copiedNotice && (
               <Text style={[styles.copiedBanner, { color: palette.accentTeal }]}>
-                Código copiado al portapapeles: {finalCode}
+                Copiado al portapapeles
               </Text>
             )}
 
-            {entity.parentCode && (
+            {entity.parent ? (
               <Pressable
-                onPress={() => onNavigateToCode(entity.parentCode!)}
+                onPress={() => entity.parent && onOpenEntity(entity.parent.id)}
+                accessibilityRole="link"
                 style={[styles.parentLink, { backgroundColor: palette.surfaceMuted }]}
               >
                 <Ionicons name="return-up-back-outline" size={16} color={palette.primary} />
                 <Text style={[styles.parentLinkText, { color: palette.primary }]}>
-                  Nivel superior: {entity.parentCode}
+                  {[entity.parent.code, entity.parent.title].filter(Boolean).join(' · ')}
                 </Text>
               </Pressable>
-            )}
+            ) : null}
           </View>
 
-          {/* Definición clínica */}
-          <View
-            style={[
-              styles.sectionCard,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
-              {isOfficial ? 'Definición de la OMS' : 'Resumen (no oficial)'}
-            </Text>
-            <Text style={[styles.bodyText, { color: palette.textSecondary }]}>
-              {entity.definition}
-            </Text>
-          </View>
+          {/* Definición */}
+          {entity.definition || entity.longDefinition ? (
+            <View
+              style={[
+                styles.sectionCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>Definición</Text>
+              {entity.definition ? (
+                <Text style={[styles.bodyText, { color: palette.textSecondary }]}>
+                  {entity.definition}
+                </Text>
+              ) : null}
+              {entity.longDefinition ? (
+                <Text style={[styles.bodyText, { color: palette.textSecondary }]}>
+                  {entity.longDefinition}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
 
           {/* Nota de codificación */}
           {entity.codingNote ? (
@@ -256,7 +262,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               <View style={styles.noteHeader}>
                 <Ionicons name="information-circle" size={18} color={palette.warningText} />
                 <Text style={[styles.noteTitle, { color: palette.warningText }]}>
-                  {isOfficial ? 'Nota de codificación de la OMS' : 'Nota de codificación (no oficial)'}
+                  Nota de codificación
                 </Text>
               </View>
               <Text style={[styles.noteBody, { color: palette.warningText }]}>
@@ -265,70 +271,18 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
             </View>
           ) : null}
 
-          {/* Constructor interactivo de postcoordinación */}
-          {axisEntries.length > 0 && entity.level !== 'block' && (
-            <View
-              style={[
-                styles.sectionCard,
-                { backgroundColor: palette.surface, borderColor: palette.border },
-              ]}
-            >
-              <View style={styles.clusterHeader}>
-                <Text style={[styles.sectionTitle, { color: palette.textPrimary, marginBottom: 2 }]}>
-                  Postcoordinación CIE-11 (Clúster)
-                </Text>
-                {selectedExtensions.length > 0 && (
-                  <Pressable onPress={() => setSelectedExtensions([])}>
-                    <Text style={{ color: palette.primary, fontSize: 13, fontWeight: '600' }}>
-                      Limpiar
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-              <Text style={[styles.helperText, { color: palette.textMuted }]}>
-                Seleccione calificadores del Capítulo X para construir el código compuesto con «&»:
-              </Text>
-
-              {axisEntries.map(([axis, options]) => (
-                <View key={axis} style={styles.axisGroup}>
-                  <Text style={[styles.axisLabel, { color: palette.textSecondary }]}>
-                    {AXIS_LABELS[axis] ?? axis}
-                  </Text>
-                  <View style={styles.chipWrap}>
-                    {options.map((opt) => {
-                      const active = selectedExtensions.some((s) => s.code === opt.code);
-                      return (
-                        <Pressable
-                          key={opt.code}
-                          onPress={() => toggleExtension(opt)}
-                          style={[
-                            styles.extChip,
-                            {
-                              backgroundColor: active ? palette.primary : palette.surfaceMuted,
-                              borderColor: active ? palette.primary : palette.border,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={{
-                              color: active ? palette.primaryOn : palette.textPrimary,
-                              fontSize: 13,
-                              fontWeight: '600',
-                            }}
-                          >
-                            {opt.label} ({opt.code})
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              ))}
-            </View>
-          )}
+          {code && entity.axes.length > 0 ? (
+            <Postcoordination
+              axes={entity.axes}
+              selected={selected}
+              palette={palette}
+              onOpenAxis={setOpenAxis}
+              onClear={() => setSelected([])}
+            />
+          ) : null}
 
           {/* Subcategorías o entidades hijas */}
-          {childEntities.length > 0 && (
+          {children.length > 0 && (
             <View
               style={[
                 styles.sectionCard,
@@ -336,23 +290,23 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               ]}
             >
               <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
-                Categorías contenidas ({childEntities.length})
+                Contiene ({children.length})
               </Text>
-              {childEntities.map((child) => (
+              {children.map((child) => (
                 <Pressable
-                  key={child.code}
-                  onPress={() => onNavigateToCode(child.code)}
+                  key={child.id}
+                  onPress={() => onOpenEntity(child.id)}
+                  accessibilityRole="link"
                   style={[styles.childRow, { borderTopColor: palette.border }]}
                 >
-                  <View style={[styles.miniCode, { backgroundColor: palette.primarySoft }]}>
-                    <Text style={[styles.miniCodeText, { color: palette.primary }]}>
-                      {child.code}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[styles.childTitle, { color: palette.textPrimary }]}
-                    numberOfLines={2}
-                  >
+                  {child.code ? (
+                    <View style={[styles.miniCode, { backgroundColor: palette.primarySoft }]}>
+                      <Text style={[styles.miniCodeText, { color: palette.primary }]}>
+                        {child.code}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <Text style={[styles.childTitle, { color: palette.textPrimary }]}>
                     {child.title}
                   </Text>
                   <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
@@ -370,7 +324,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               ]}
             >
               <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
-                Incluye / Términos comprendidos
+                Incluye
               </Text>
               {entity.inclusions.map((inc, idx) => (
                 <View key={`${inc}-${idx}`} style={styles.bulletRow}>
@@ -381,44 +335,11 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
             </View>
           )}
 
-          {/* Exclusiones con navegación cruzada */}
-          {entity.exclusions.length > 0 && (
-            <View
-              style={[
-                styles.sectionCard,
-                { backgroundColor: palette.surface, borderColor: palette.border },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
-                Excluye (diagnóstico diferencial CIE-11)
-              </Text>
-              {entity.exclusions.map((exc, idx) => (
-                <Pressable
-                  key={`${exc.targetCode}-${idx}`}
-                  disabled={!exc.targetCode}
-                  onPress={() => exc.targetCode && onNavigateToCode(exc.targetCode)}
-                  style={[styles.exclusionRow, { backgroundColor: palette.dangerBg }]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.exclusionLabel, { color: palette.dangerText }]}>
-                      {exc.label}
-                    </Text>
-                    {exc.targetCode ? (
-                      <Text style={[styles.exclusionTarget, { color: palette.dangerText }]}>
-                        Ir al código {exc.targetCode}
-                      </Text>
-                    ) : null}
-                  </View>
-                  {exc.targetCode ? (
-                    <Ionicons name="open-outline" size={18} color={palette.dangerText} />
-                  ) : null}
-                </Pressable>
-              ))}
-            </View>
-          )}
+          {renderReferences('Excluye', entity.exclusions)}
+          {renderReferences('Se codifica en otra parte', entity.elsewhere)}
 
           {/* Sinónimos e índice */}
-          {entity.synonyms.length > 0 && (
+          {entity.indexTerms.length > 0 && (
             <View
               style={[
                 styles.sectionCard,
@@ -426,10 +347,10 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               ]}
             >
               <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
-                Sinónimos y términos del índice
+                Términos del índice
               </Text>
               <View style={styles.chipWrap}>
-                {entity.synonyms.map((syn, idx) => (
+                {indexTerms.map((syn, idx) => (
                   <View
                     key={`${syn}-${idx}`}
                     style={[styles.synonymTag, { backgroundColor: palette.surfaceMuted }]}
@@ -440,18 +361,35 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                   </View>
                 ))}
               </View>
+              {entity.indexTerms.length > indexTerms.length ? (
+                <Pressable onPress={() => setShowAllTerms(true)} accessibilityRole="button">
+                  <Text style={[styles.parentLinkText, { color: palette.primary }]}>
+                    Ver los {entity.indexTerms.length} términos
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           )}
 
           {/* Metadatos OMS Foundation */}
           <View style={styles.footerMeta}>
             <Text style={[styles.footerMetaText, { color: palette.textMuted }]}>
-              {isOfficial
-                ? `Fuente: CIE-11, Organización Mundial de la Salud (CC BY-ND 3.0 IGO). ${entity.foundationUri}`
-                : 'Entrada de muestra redactada para el prototipo; no es contenido oficial de la OMS.'}
+              Fuente: CIE-11, OMS, versión 2026-01 (CC BY-ND 3.0 IGO). {entity.uri}
             </Text>
           </View>
         </ScrollView>
+
+        {openAxis ? (
+          <AxisPicker
+            axis={openAxis}
+            selectedIds={selected
+              .filter((item) => item.axis === openAxis.axis)
+              .map((item) => item.id)}
+            palette={palette}
+            onToggle={(option) => setSelected((prev) => toggleValue(prev, openAxis, option))}
+            onClose={() => setOpenAxis(null)}
+          />
+        ) : null}
       </View>
     </Modal>
   );
@@ -486,12 +424,6 @@ const styles = StyleSheet.create({
   iconBtn: {
     padding: 8,
     borderRadius: 10,
-  },
-  noticeBanner: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    fontSize: 13,
-    fontWeight: '600',
   },
   scrollContent: {
     padding: 16,
@@ -528,15 +460,6 @@ const styles = StyleSheet.create({
   levelBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-  },
-  sourceBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  sourceBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
   },
   title: {
     fontSize: 21,
@@ -594,33 +517,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
-  clusterHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  helperText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  axisGroup: {
-    marginTop: 6,
-    gap: 6,
-  },
-  axisLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-  },
-  extChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 10,
-    borderWidth: 1,
   },
   childRow: {
     flexDirection: 'row',
@@ -653,22 +553,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
-  exclusionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    borderRadius: 10,
-    gap: 8,
-  },
-  exclusionLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  exclusionTarget: {
-    fontSize: 12,
-    marginTop: 2,
-  },
   synonymTag: {
+    maxWidth: '100%',
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,

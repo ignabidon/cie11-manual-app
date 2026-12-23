@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -7,16 +7,16 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CIE11_LOCAL_ENTITIES } from '../data/cie11Catalog';
-import { getChapterByNumber } from '../services/hybridRepository';
+import { useSQLiteContext } from 'expo-sqlite';
+import { CHAPTER_STYLES } from '../data/chapterStyles';
+import { getByCodes } from '../services/catalog';
 import { AppPalette } from '../theme/colors';
-import { ICD11Entity, RecentConsultation } from '../types/icd11';
+import { EntitySummary, RecentConsultation } from '../types/icd11';
 
 interface BookmarksScreenProps {
   palette: AppPalette;
   bookmarkCodes: string[];
   recentConsultations: RecentConsultation[];
-  cachedEntities: Record<string, ICD11Entity>;
   onOpenCode: (code: string) => void;
   onToggleBookmark: (code: string) => void;
 }
@@ -25,16 +25,21 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
   palette,
   bookmarkCodes,
   recentConsultations,
-  cachedEntities,
   onOpenCode,
   onToggleBookmark,
 }) => {
-  const resolveEntity = (code: string): ICD11Entity | undefined => {
-    return (
-      CIE11_LOCAL_ENTITIES.find((e) => e.code.toUpperCase() === code.toUpperCase()) ??
-      cachedEntities[code.toUpperCase()]
-    );
-  };
+  const db = useSQLiteContext();
+  const [saved, setSaved] = useState<Record<string, EntitySummary>>({});
+
+  useEffect(() => {
+    let active = true;
+    getByCodes(db, bookmarkCodes).then((entities) => {
+      if (active) setSaved(Object.fromEntries(entities.map((item) => [item.code, item])));
+    });
+    return () => {
+      active = false;
+    };
+  }, [db, bookmarkCodes]);
 
   return (
     <ScrollView
@@ -62,8 +67,7 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
         </View>
       ) : (
         bookmarkCodes.map((code) => {
-          const entity = resolveEntity(code);
-          const chapter = entity ? getChapterByNumber(entity.chapterNumber) : undefined;
+          const entity = saved[code];
           return (
             <Pressable
               key={code}
@@ -80,9 +84,9 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
                 <Text style={[styles.rowTitle, { color: palette.textPrimary }]}>
                   {entity?.title ?? `Código guardado ${code}`}
                 </Text>
-                {chapter && (
+                {entity && (
                   <Text style={[styles.rowSubtitle, { color: palette.textMuted }]}>
-                    Cap. {chapter.number} · {chapter.shortTitle}
+                    Cap. {entity.chapter} · {CHAPTER_STYLES[entity.chapter]?.shortTitle}
                   </Text>
                 )}
               </View>

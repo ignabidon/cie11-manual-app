@@ -1,20 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ICD11Entity, RecentConsultation, WHOApiCredentials } from '../types/icd11';
+import { RecentConsultation } from '../types/icd11';
 
 const KEYS = {
   BOOKMARKS: '@cie11/bookmarks_v1',
   RECENT: '@cie11/recent_v1',
-  API_CONFIG: '@cie11/who_api_config_v1',
-  CACHED_API_ENTITIES: '@cie11/cached_entities_v1',
-};
-
-export const DEFAULT_WHO_CONFIG: WHOApiCredentials = {
-  proxyBaseUrl: '',
-  clientId: '',
-  clientSecret: '',
-  releaseId: '2025-01',
-  language: 'es',
-  mode: 'hybrid',
 };
 
 export async function loadBookmarkCodes(): Promise<string[]> {
@@ -58,39 +47,11 @@ export async function recordRecentConsultation(entry: Omit<RecentConsultation, '
   return next;
 }
 
-export async function loadWhoApiConfig(): Promise<WHOApiCredentials> {
+/** Borra lo que guardaban versiones previas: la clave de la API de la OMS, sin cifrar, y su caché. */
+export async function removeLegacyApiData(): Promise<void> {
   try {
-    const raw = await AsyncStorage.getItem(KEYS.API_CONFIG);
-    if (!raw) return DEFAULT_WHO_CONFIG;
-    return { ...DEFAULT_WHO_CONFIG, ...(JSON.parse(raw) as Partial<WHOApiCredentials>) };
+    await AsyncStorage.multiRemove(['@cie11/who_api_config_v1', '@cie11/cached_entities_v1']);
   } catch {
-    return DEFAULT_WHO_CONFIG;
-  }
-}
-
-export async function saveWhoApiConfig(config: WHOApiCredentials): Promise<void> {
-  try {
-    await AsyncStorage.setItem(KEYS.API_CONFIG, JSON.stringify(config));
-  } catch {
-    // Ignorar errores de almacenamiento
-  }
-}
-
-export async function loadCachedWhoEntities(): Promise<Record<string, ICD11Entity>> {
-  try {
-    const raw = await AsyncStorage.getItem(KEYS.CACHED_API_ENTITIES);
-    return raw ? (JSON.parse(raw) as Record<string, ICD11Entity>) : {};
-  } catch {
-    return {};
-  }
-}
-
-export async function cacheWhoEntity(entity: ICD11Entity): Promise<void> {
-  try {
-    const current = await loadCachedWhoEntities();
-    current[entity.code] = entity;
-    await AsyncStorage.setItem(KEYS.CACHED_API_ENTITIES, JSON.stringify(current));
-  } catch {
-    // Ignorar fallos de caché
+    // Se reintenta en el próximo inicio
   }
 }
