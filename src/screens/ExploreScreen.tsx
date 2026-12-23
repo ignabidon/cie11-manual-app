@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BackHandler,
+  FlatList,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -7,15 +9,15 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSQLiteContext } from 'expo-sqlite';
 import {
   ChapterFamilyArtwork,
   ChaptersGalleryBanner,
 } from '../components/art/AtelierArtworks';
 import { FamilyShapeMark } from '../components/art/FamilyShapeMark';
-import {
-  getAllChapters,
-  getLocalEntitiesByChapter,
-} from '../services/hybridRepository';
+import { EntityRow } from '../components/EntityRow';
+import { CHAPTER_STYLES } from '../data/chapterStyles';
+import { getChapters, getChildren } from '../services/catalog';
 import {
   AppPalette,
   COLOR_FAMILIES,
@@ -29,36 +31,60 @@ import {
   SPACING,
   TOUCH_TARGET_MIN,
 } from '../theme';
-import { ICD11Chapter, ICD11Entity } from '../types/icd11';
+import { EntitySummary } from '../types/icd11';
 
-interface ChaptersScreenProps {
+interface ExploreScreenProps {
   palette: AppPalette;
   initialFamilyFilter?: FamilyId | null;
   onClearInitialFamilyFilter?: () => void;
-  onSelectEntity: (entity: ICD11Entity) => void;
+  onOpenEntity: (id: number) => void;
 }
 
-export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
+export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   palette,
   initialFamilyFilter = null,
   onClearInitialFamilyFilter,
-  onSelectEntity,
+  onOpenEntity,
 }) => {
-  const [selectedChapter, setSelectedChapter] = useState<ICD11Chapter | null>(null);
+  const db = useSQLiteContext();
+  const [path, setPath] = useState<EntitySummary[]>([]);
+  const [items, setItems] = useState<EntitySummary[]>([]);
   const [familyFilter, setFamilyFilter] = useState<FamilyId | null>(initialFamilyFilter);
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const chapters = getAllChapters();
+  const rootScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const current = path[path.length - 1];
+  const currentId = current?.id;
 
   useEffect(() => {
     if (initialFamilyFilter) {
-      setSelectedChapter(null);
+      setPath([]);
       setFamilyFilter(initialFamilyFilter);
     }
   }, [initialFamilyFilter]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [selectedChapter?.number, familyFilter]);
+    rootScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [familyFilter]);
+
+  useEffect(() => {
+    let active = true;
+    const load = currentId === undefined ? getChapters(db) : getChildren(db, currentId);
+    load.then((next) => {
+      if (active) setItems(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [db, currentId]);
+
+  useEffect(() => {
+    if (currentId === undefined) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setPath((prev) => prev.slice(0, -1));
+      return true;
+    });
+    return () => subscription.remove();
+  }, [currentId]);
 
   const handleSetFilter = (next: FamilyId | null) => {
     setFamilyFilter(next);
@@ -67,161 +93,145 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
     }
   };
 
-  if (selectedChapter) {
-    const chapterEntities = getLocalEntitiesByChapter(selectedChapter.number);
-    const { family, colors } = getChapterFamilyColors(
-      selectedChapter.number,
-      palette.mode
-    );
+  const handlePress = (item: EntitySummary) => {
+    if (item.hasChildren) {
+      setPath((prev) => [...prev, item]);
+    } else {
+      onOpenEntity(item.id);
+    }
+  };
+
+  if (current) {
+    const previous = path[path.length - 2];
+    const { family, colors } = getChapterFamilyColors(current.chapter, palette.mode);
+    const label = current.code ?? current.codeRange;
 
     return (
-      <ScrollView
-        ref={scrollRef}
-        style={[styles.container, { backgroundColor: palette.background }]}
-        contentContainerStyle={styles.scrollContent}
-      >
-        <View style={styles.inner}>
-          {/* Arte de la familia del capítulo — siempre arriba, nunca detrás del texto */}
-          <ChapterFamilyArtwork
-            familyId={family.id}
-            palette={palette}
-            variant="header"
-            height={128}
-          />
+      <View style={[styles.container, { backgroundColor: palette.background }]}>
+        <View style={styles.innerColumn}>
+          <FlatList
+            key={String(current.id)}
+            data={items}
+            keyExtractor={(item) => String(item.id)}
+            contentContainerStyle={styles.drillList}
+            ListHeaderComponent={
+              <View style={styles.drillHeaderOuter}>
+                <ChapterFamilyArtwork
+                  familyId={family.id}
+                  palette={palette}
+                  variant={current.kind === 'chapter' ? 'header' : 'vignette'}
+                  height={current.kind === 'chapter' ? 126 : 64}
+                />
 
-          <View
-            style={[
-              styles.chapterDetailHeader,
-              { backgroundColor: palette.surface, borderBottomColor: palette.border },
-            ]}
-          >
-            <Pressable
-              onPress={() => setSelectedChapter(null)}
-              style={({ pressed }) => [
-                styles.backButton,
-                { backgroundColor: pressed ? palette.surfaceMuted : 'transparent' },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Volver a los 28 capítulos"
-            >
-              <Ionicons name="arrow-back" size={20} color={colors.accent} />
-              <Text
-                style={[styles.backText, { color: colors.accent }]}
-                maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-              >
-                Todos los capítulos
-              </Text>
-            </Pressable>
-
-            <View style={styles.familyEyebrowRow}>
-              <FamilyShapeMark shape={family.shape} color={colors.accent} size={14} />
-              <Text
-                style={[styles.familyEyebrowText, { color: colors.accent }]}
-                maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-              >
-                {family.name} · Capítulo {selectedChapter.number}
-              </Text>
-            </View>
-
-            <Text
-              style={[styles.chapterFullTitle, { color: palette.textPrimary }]}
-              maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-            >
-              {selectedChapter.title}
-            </Text>
-
-            <View style={[styles.rangeChip, { backgroundColor: colors.soft, borderColor: colors.border }]}>
-              <Text
-                style={[styles.rangeLabel, { color: colors.accent }]}
-                maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-              >
-                Rango MMS: {selectedChapter.codeRange}
-              </Text>
-            </View>
-
-            <Text
-              style={[styles.chapterSummary, { color: palette.textSecondary }]}
-              maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-            >
-              {selectedChapter.summary}
-            </Text>
-          </View>
-
-          <View style={styles.listPad}>
-            {chapterEntities.map((item) => {
-              const indent = item.level === 'subcategory' ? 20 : item.parentCode ? 10 : 0;
-              return (
-                <Pressable
-                  key={item.id}
-                  onPress={() => onSelectEntity(item)}
-                  style={({ pressed }) => [
-                    styles.entityRow,
-                    {
-                      backgroundColor: pressed ? palette.surfaceMuted : palette.surface,
-                      borderColor: palette.border,
-                      borderLeftColor: colors.accent,
-                      marginLeft: indent,
-                    },
+                <View
+                  style={[
+                    styles.drillHeaderBody,
+                    { backgroundColor: palette.surface, borderBottomColor: palette.border },
                   ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${item.code}, ${item.title}`}
                 >
-                  <View style={styles.entityRowTop}>
-                    <View
-                      style={[
-                        styles.entityCodePill,
-                        {
-                          backgroundColor: item.level === 'block' ? colors.soft : palette.codeBg,
-                          borderColor: item.level === 'block' ? colors.border : palette.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.entityCodeText,
-                          {
-                            color: item.level === 'block' ? colors.accent : palette.codeText,
-                          },
-                        ]}
-                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                      >
-                        {item.code}
-                      </Text>
-                    </View>
-
+                  <Pressable
+                    onPress={() => setPath((prev) => prev.slice(0, -1))}
+                    style={({ pressed }) => [
+                      styles.backButton,
+                      { backgroundColor: pressed ? palette.surfaceMuted : 'transparent' },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Volver al nivel anterior"
+                  >
+                    <Ionicons name="arrow-back" size={20} color={colors.accent} />
                     <Text
-                      style={[styles.levelText, { color: palette.textMuted }]}
+                      style={[styles.backText, { color: colors.accent }]}
+                      numberOfLines={1}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                     >
-                      {item.level === 'block'
-                        ? 'Bloque'
-                        : item.level === 'subcategory'
-                          ? 'Subcategoría'
-                          : item.level === 'extension'
-                            ? 'Extensión'
-                            : 'Categoría'}
+                      {previous?.title ?? 'Todos los capítulos'}
+                    </Text>
+                  </Pressable>
+
+                  <View style={styles.familyEyebrowRow}>
+                    <FamilyShapeMark shape={family.shape} color={colors.accent} size={14} />
+                    <Text
+                      style={[styles.familyEyebrowText, { color: colors.accent }]}
+                      maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                    >
+                      {family.name} · Capítulo {current.chapter}
                     </Text>
                   </View>
 
                   <Text
-                    style={[styles.entityTitle, { color: palette.textPrimary }]}
+                    style={[
+                      current.kind === 'chapter' ? styles.chapterFullTitle : styles.nodeTitle,
+                      { color: palette.textPrimary },
+                    ]}
                     maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                   >
-                    {item.title}
+                    {current.title}
                   </Text>
-                  <Text
-                    style={[styles.entityDef, { color: palette.textSecondary }]}
-                    numberOfLines={2}
-                    maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-                  >
-                    {item.definition}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+
+                  <View style={styles.headerActionRow}>
+                    {label ? (
+                      <View
+                        style={[
+                          styles.rangeChip,
+                          { backgroundColor: colors.soft, borderColor: colors.border },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.rangeLabel, { color: colors.accent }]}
+                          maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                        >
+                          {label}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    <Pressable
+                      onPress={() => onOpenEntity(current.id)}
+                      style={({ pressed }) => [
+                        styles.detailButton,
+                        {
+                          backgroundColor: pressed ? colors.accent : colors.soft,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ver ficha completa de ${current.title}`}
+                    >
+                      <Ionicons
+                        name="document-text-outline"
+                        size={17}
+                        color={colors.accent}
+                      />
+                      <Text
+                        style={[styles.detailText, { color: colors.accent }]}
+                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                      >
+                        Ver ficha
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            }
+            renderItem={({ item }) => (
+              <View style={styles.rowWrap}>
+                <EntityRow
+                  entity={item}
+                  palette={palette}
+                  onPress={() => handlePress(item)}
+                  trailing={
+                    <Ionicons
+                      name={item.hasChildren ? 'chevron-forward' : 'document-text-outline'}
+                      size={19}
+                      color={palette.textMuted}
+                    />
+                  }
+                />
+              </View>
+            )}
+          />
         </View>
-      </ScrollView>
+      </View>
     );
   }
 
@@ -231,12 +241,11 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
 
   return (
     <ScrollView
-      ref={scrollRef}
+      ref={rootScrollRef}
       style={[styles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={styles.scrollContent}
     >
       <View style={styles.inner}>
-        {/* Galería panorámica de las 8 salas */}
         <ChaptersGalleryBanner palette={palette} height={88} />
 
         <View style={styles.dirHeader}>
@@ -250,11 +259,10 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
             style={[styles.introSubtitle, { color: palette.textSecondary }]}
             maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
           >
-            28 capítulos oficiales agrupados en 8 familias cromáticas con forma y número propios.
+            Los 28 capítulos oficiales (versión 2026-01) agrupados en 8 familias cromáticas con forma y número propios.
           </Text>
         </View>
 
-        {/* Filtro horizontal por familias (>= 48 dp) */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -320,12 +328,11 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
           })}
         </ScrollView>
 
-        {/* Listado agrupado por familia */}
         <View style={styles.listPad}>
           {visibleFamilies.map((family) => {
             const colors = getFamilySlice(family, palette.mode);
-            const groupChapters = chapters.filter((ch) =>
-              family.chapters.includes(ch.number.toUpperCase())
+            const groupChapters = items.filter((ch) =>
+              family.chapters.includes(ch.chapter.toUpperCase())
             );
             return (
               <View key={family.id} style={styles.familyGroup}>
@@ -340,11 +347,11 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
                 </View>
 
                 {groupChapters.map((item) => {
-                  const count = getLocalEntitiesByChapter(item.number).length;
+                  const shortTitle = CHAPTER_STYLES[item.chapter]?.shortTitle;
                   return (
                     <Pressable
-                      key={item.number}
-                      onPress={() => setSelectedChapter(item)}
+                      key={item.id}
+                      onPress={() => handlePress(item)}
                       style={({ pressed }) => [
                         styles.chapterCard,
                         {
@@ -353,7 +360,7 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
                         },
                       ]}
                       accessibilityRole="button"
-                      accessibilityLabel={`Capítulo ${item.number}, ${item.title}, rango ${item.codeRange}, familia ${family.name}`}
+                      accessibilityLabel={`Capítulo ${item.chapter}, ${item.title}, familia ${family.name}`}
                     >
                       <View
                         style={[
@@ -365,24 +372,29 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
                           style={[styles.chapterNumberText, { color: colors.accent }]}
                           maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
                         >
-                          {item.number}
+                          {item.chapter}
                         </Text>
                       </View>
 
                       <View style={styles.chapterCardBody}>
                         <View style={styles.chapterMetaRow}>
-                          <Text
-                            style={[styles.codeRangePill, { color: colors.accent }]}
-                            maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                          >
-                            {item.codeRange}
-                          </Text>
-                          <Text
-                            style={[styles.countLabel, { color: palette.textMuted }]}
-                            maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                          >
-                            {count} {count === 1 ? 'entrada' : 'entradas'}
-                          </Text>
+                          {item.codeRange ? (
+                            <Text
+                              style={[styles.codeRangePill, { color: colors.accent }]}
+                              maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                            >
+                              {item.codeRange}
+                            </Text>
+                          ) : null}
+                          {shortTitle ? (
+                            <Text
+                              style={[styles.shortLabel, { color: palette.textMuted }]}
+                              numberOfLines={1}
+                              maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                            >
+                              {shortTitle}
+                            </Text>
+                          ) : null}
                         </View>
 
                         <Text
@@ -390,14 +402,6 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
                           maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                         >
                           {item.title}
-                        </Text>
-
-                        <Text
-                          style={[styles.chapterCardSummary, { color: palette.textSecondary }]}
-                          numberOfLines={2}
-                          maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-                        >
-                          {item.summary}
                         </Text>
                       </View>
 
@@ -417,6 +421,12 @@ export const ChaptersScreen: React.FC<ChaptersScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  innerColumn: {
+    flex: 1,
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
   },
   scrollContent: {
     paddingBottom: SPACING.xxxl,
@@ -486,7 +496,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   chapterCard: {
-    minHeight: 76,
+    minHeight: 74,
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: RADII.md,
@@ -509,13 +519,13 @@ const styles = StyleSheet.create({
   },
   chapterCardBody: {
     flex: 1,
-    gap: 3,
+    gap: 4,
   },
   chapterMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: SPACING.sm,
+    flexWrap: 'wrap',
   },
   codeRangePill: {
     fontFamily: FONT_KEYS.monoBold,
@@ -523,10 +533,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.2,
   },
-  countLabel: {
+  shortLabel: {
     fontFamily: FONT_KEYS.sans,
     fontWeight: 'normal',
     fontSize: 12,
+    flexShrink: 1,
   },
   chapterCardTitle: {
     fontFamily: FONT_KEYS.sansBold,
@@ -534,13 +545,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
   },
-  chapterCardSummary: {
-    fontFamily: FONT_KEYS.sans,
-    fontWeight: 'normal',
-    fontSize: 13,
-    lineHeight: 18,
+  drillList: {
+    paddingBottom: SPACING.xxxl,
+    gap: SPACING.sm,
   },
-  chapterDetailHeader: {
+  drillHeaderOuter: {
+    marginBottom: SPACING.sm,
+  },
+  drillHeaderBody: {
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.lg,
@@ -556,11 +568,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
     marginLeft: -SPACING.sm,
     gap: SPACING.xs,
+    maxWidth: '100%',
   },
   backText: {
     fontFamily: FONT_KEYS.sansBold,
     fontWeight: 'normal',
     fontSize: 14,
+    flexShrink: 1,
   },
   familyEyebrowRow: {
     flexDirection: 'row',
@@ -570,8 +584,8 @@ const styles = StyleSheet.create({
   familyEyebrowText: {
     fontFamily: FONT_KEYS.sansBold,
     fontWeight: 'normal',
-    fontSize: 13,
-    letterSpacing: 0.3,
+    fontSize: 12,
+    letterSpacing: 0.4,
   },
   chapterFullTitle: {
     fontFamily: FONT_KEYS.display,
@@ -579,8 +593,21 @@ const styles = StyleSheet.create({
     fontSize: 24,
     lineHeight: 30,
   },
+  nodeTitle: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 20,
+    lineHeight: 26,
+  },
+  headerActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
   rangeChip: {
-    alignSelf: 'flex-start',
+    minHeight: 36,
+    justifyContent: 'center',
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.xs,
     borderRadius: RADII.sm,
@@ -589,54 +616,23 @@ const styles = StyleSheet.create({
   rangeLabel: {
     fontFamily: FONT_KEYS.monoBold,
     fontWeight: 'normal',
-    fontSize: 12,
+    fontSize: 13,
   },
-  chapterSummary: {
-    fontFamily: FONT_KEYS.sans,
-    fontWeight: 'normal',
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  entityRow: {
-    minHeight: 64,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    padding: SPACING.md,
-    gap: SPACING.xs,
-  },
-  entityRowTop: {
+  detailButton: {
+    minHeight: TOUCH_TARGET_MIN,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-  },
-  entityCodePill: {
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-    borderRadius: RADII.sm,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.md,
     borderWidth: 1,
   },
-  entityCodeText: {
-    fontFamily: FONT_KEYS.monoBold,
-    fontWeight: 'normal',
-    fontSize: 13,
-  },
-  levelText: {
-    fontFamily: FONT_KEYS.sans,
-    fontWeight: 'normal',
-    fontSize: 12,
-  },
-  entityTitle: {
+  detailText: {
     fontFamily: FONT_KEYS.sansBold,
     fontWeight: 'normal',
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  entityDef: {
-    fontFamily: FONT_KEYS.sans,
-    fontWeight: 'normal',
     fontSize: 13,
-    lineHeight: 19,
+  },
+  rowWrap: {
+    paddingHorizontal: SPACING.lg,
   },
 });

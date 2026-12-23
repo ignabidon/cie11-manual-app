@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -10,14 +10,9 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { ChapterFamilyArtwork } from './art/AtelierArtworks';
-import { FamilyShapeMark } from './art/FamilyShapeMark';
-import {
-  formatClusterCode,
-  getChapterByNumber,
-  getChildEntities,
-  getPostcoordinationOptionsForEntity,
-} from '../services/hybridRepository';
+import { useSQLiteContext } from 'expo-sqlite';
+import { CHAPTER_STYLES } from '../data/chapterStyles';
+import { formatCluster, getChildren, toggleValue } from '../services/catalog';
 import {
   AppPalette,
   CONTENT_MAX_WIDTH,
@@ -29,24 +24,36 @@ import {
   TOUCH_TARGET_MIN,
   useReducedMotion,
 } from '../theme';
-import { ICD11Entity, PostcoordinationOption } from '../types/icd11';
+import {
+  Entity,
+  EntityKind,
+  EntityReference,
+  EntitySummary,
+  PostcoordinationAxis,
+  SelectedValue,
+} from '../types/icd11';
+import { ChapterFamilyArtwork } from './art/AtelierArtworks';
+import { FamilyShapeMark } from './art/FamilyShapeMark';
+import { AxisPicker } from './AxisPicker';
+import { Postcoordination } from './Postcoordination';
 
 interface DiagnosisDetailModalProps {
-  entity: ICD11Entity | null;
+  entity: Entity | null;
   isBookmarked: boolean;
   palette: AppPalette;
   onClose: () => void;
   onToggleBookmark: (code: string) => void;
-  onNavigateToCode: (code: string) => void;
+  onOpenEntity: (id: number) => void;
 }
 
-const AXIS_LABELS: Record<string, string> = {
-  severity: 'Gravedad (Cap. X)',
-  laterality: 'Lateralidad anatómica',
-  temporality: 'Curso temporal',
-  diagnosisTiming: 'Momento diagnóstico',
-  manifestation: 'Manifestación clínica',
+const KIND_LABELS: Record<EntityKind, string> = {
+  chapter: 'Capítulo',
+  block: 'Bloque',
+  window: 'Agrupación',
+  category: 'Categoría clínica',
 };
+
+const MAX_INDEX_TERMS = 30;
 
 export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
   entity,
@@ -54,65 +61,58 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
   palette,
   onClose,
   onToggleBookmark,
-  onNavigateToCode,
+  onOpenEntity,
 }) => {
-  const [selectedExtensions, setSelectedExtensions] = useState<PostcoordinationOption[]>([]);
-  const [copiedNotice, setCopiedNotice] = useState(false);
+  const db = useSQLiteContext();
   const reduceMotion = useReducedMotion();
+  const [selected, setSelected] = useState<SelectedValue[]>([]);
+  const [openAxis, setOpenAxis] = useState<PostcoordinationAxis | null>(null);
+  const [children, setChildren] = useState<EntitySummary[]>([]);
+  const [showAllTerms, setShowAllTerms] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState(false);
+  const entityId = entity?.id;
 
   useEffect(() => {
-    setSelectedExtensions([]);
+    setSelected([]);
+    setOpenAxis(null);
+    setChildren([]);
+    setShowAllTerms(false);
     setCopiedNotice(false);
-  }, [entity?.code]);
-
-  const chapter = useMemo(
-    () => (entity ? getChapterByNumber(entity.chapterNumber) : undefined),
-    [entity]
-  );
-
-  const childEntities = useMemo(
-    () => (entity ? getChildEntities(entity.code) : []),
-    [entity]
-  );
-
-  const axisOptions = useMemo(
-    () => (entity ? getPostcoordinationOptionsForEntity(entity) : {}),
-    [entity]
-  );
+    if (entityId === undefined) return;
+    let active = true;
+    getChildren(db, entityId).then((next) => {
+      if (active) setChildren(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [db, entityId]);
 
   if (!entity) return null;
 
-  const { family, colors } = getChapterFamilyColors(entity.chapterNumber, palette.mode);
-
-  const finalCode = formatClusterCode({
-    stemCode: entity.code,
-    stemTitle: entity.title,
-    extensions: selectedExtensions,
-    linkedStemCodes: [],
-  });
-
-  const toggleExtension = (option: PostcoordinationOption) => {
-    setSelectedExtensions((prev) => {
-      const exists = prev.some((item) => item.code === option.code);
-      if (exists) {
-        return prev.filter((item) => item.code !== option.code);
-      }
-      const withoutSameAxis = prev.filter((item) => item.axis !== option.axis);
-      return [...withoutSameAxis, option];
-    });
-  };
+  const { family, colors } = getChapterFamilyColors(entity.chapter, palette.mode);
+  const code = entity.kind === 'category' ? entity.code : null;
+  const finalCode = code ? formatCluster(code, selected) : null;
+  const heading = finalCode ?? entity.codeRange;
+  const indexTerms = showAllTerms
+    ? entity.indexTerms
+    : entity.indexTerms.slice(0, MAX_INDEX_TERMS);
 
   const handleShareOrCopy = async () => {
-    const summary = `${finalCode} — ${entity.title}\nCapítulo ${entity.chapterNumber}: ${chapter?.title ?? ''}\nDefinición CIE-11: ${entity.definition}`;
+    const lines = [
+      [finalCode, entity.title].filter(Boolean).join(' - '),
+      ...selected.map((item) => `${item.code}: ${item.title}`),
+    ];
+    const summary = `${lines.join('\n')}\nFuente: CIE-11, OMS, versión 2026-01. ${entity.uri}`;
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(`${finalCode} - ${entity.title}`);
+      await navigator.clipboard.writeText(summary);
       setCopiedNotice(true);
       setTimeout(() => setCopiedNotice(false), 2200);
       return;
     }
     try {
       await Share.share({
-        title: `CIE-11 ${finalCode}`,
+        title: `CIE-11 ${finalCode ?? entity.title}`,
         message: summary,
       });
     } catch {
@@ -120,20 +120,90 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
     }
   };
 
-  const axisEntries = Object.entries(axisOptions);
+  const renderReferences = (
+    title: string,
+    items: EntityReference[],
+    tone: 'danger' | 'neutral'
+  ) =>
+    items.length > 0 ? (
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: palette.surface, borderColor: palette.border },
+        ]}
+      >
+        <Text
+          style={[styles.sectionTitle, { color: palette.textPrimary }]}
+          maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+        >
+          {title}
+        </Text>
+        {items.map((item, idx) =>
+          tone === 'danger' ? (
+            <Pressable
+              key={`${item.label}-${idx}`}
+              disabled={item.id === null}
+              onPress={() => item.id !== null && onOpenEntity(item.id)}
+              accessibilityRole={item.id !== null ? 'link' : undefined}
+              style={({ pressed }) => [
+                styles.exclusionRow,
+                {
+                  backgroundColor: palette.dangerBg,
+                  borderColor: palette.dangerBorder,
+                  opacity: pressed && item.id !== null ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.exclusionLabel, { color: palette.dangerText }]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+              >
+                {item.label}
+              </Text>
+              {item.id !== null ? (
+                <Ionicons name="open-outline" size={18} color={palette.dangerText} />
+              ) : null}
+            </Pressable>
+          ) : (
+            <Pressable
+              key={`${item.label}-${idx}`}
+              disabled={item.id === null}
+              onPress={() => item.id !== null && onOpenEntity(item.id)}
+              accessibilityRole={item.id !== null ? 'link' : undefined}
+              style={({ pressed }) => [
+                styles.childRow,
+                {
+                  borderTopColor: palette.border,
+                  backgroundColor: pressed && item.id !== null ? palette.surfaceMuted : 'transparent',
+                },
+              ]}
+            >
+              <Text
+                style={[styles.childTitle, { color: palette.textPrimary }]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+              >
+                {item.label}
+              </Text>
+              {item.id !== null ? (
+                <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
+              ) : null}
+            </Pressable>
+          )
+        )}
+      </View>
+    ) : null;
 
   return (
     <Modal
       visible={Boolean(entity)}
       animationType={reduceMotion ? 'none' : 'slide'}
       presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      onRequestClose={() => (openAxis ? setOpenAxis(null) : onClose())}
     >
       <View style={[styles.container, { backgroundColor: palette.background }]}>
-        {/* Acento superior de familia (4 dp) */}
         <View style={[styles.familyBar, { backgroundColor: colors.accent }]} />
 
-        {/* Barra superior de la ficha (botones >= 48x48 dp) */}
+        {/* Barra superior de la ficha */}
         <View
           style={[
             styles.header,
@@ -156,23 +226,25 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               numberOfLines={1}
               maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
             >
-              Cap. {entity.chapterNumber} · {chapter?.shortTitle ?? 'CIE-11 MMS'}
+              Cap. {entity.chapter} · {CHAPTER_STYLES[entity.chapter]?.shortTitle ?? 'CIE-11'}
             </Text>
           </View>
 
           <View style={styles.headerActions}>
-            <Pressable
-              onPress={() => onToggleBookmark(entity.code)}
-              style={styles.iconBtn}
-              accessibilityRole="button"
-              accessibilityLabel={isBookmarked ? 'Quitar de guardados' : 'Guardar diagnóstico'}
-            >
-              <Ionicons
-                name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
-                size={22}
-                color={isBookmarked ? colors.accent : palette.textPrimary}
-              />
-            </Pressable>
+            {code ? (
+              <Pressable
+                onPress={() => onToggleBookmark(code)}
+                style={styles.iconBtn}
+                accessibilityRole="button"
+                accessibilityLabel={isBookmarked ? 'Quitar de guardados' : 'Guardar diagnóstico'}
+              >
+                <Ionicons
+                  name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+                  size={22}
+                  color={isBookmarked ? colors.accent : palette.textPrimary}
+                />
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={handleShareOrCopy}
               style={styles.iconBtn}
@@ -209,22 +281,32 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                     style={[styles.familyEyebrowText, { color: colors.accent }]}
                     maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                   >
-                    {family.name} · Capítulo {entity.chapterNumber}
+                    {family.name} · Capítulo {entity.chapter}
                   </Text>
                 </View>
 
                 <View style={styles.badgeRow}>
-                  <View
-                    style={[
-                      styles.codePill,
-                      { backgroundColor: colors.soft, borderColor: colors.border },
-                    ]}
-                  >
+                  {heading ? (
+                    <View
+                      style={[
+                        styles.codePill,
+                        { backgroundColor: colors.soft, borderColor: colors.border },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.codePillText, { color: colors.accent }]}
+                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                      >
+                        {heading}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View style={[styles.metaBadge, { backgroundColor: palette.surfaceMuted }]}>
                     <Text
-                      style={[styles.codePillText, { color: colors.accent }]}
+                      style={[styles.metaBadgeText, { color: palette.textSecondary }]}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                     >
-                      {finalCode}
+                      {KIND_LABELS[entity.kind]}
                     </Text>
                   </View>
                   <View style={[styles.metaBadge, { backgroundColor: palette.surfaceMuted }]}>
@@ -232,21 +314,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                       style={[styles.metaBadgeText, { color: palette.textSecondary }]}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                     >
-                      {entity.level === 'block'
-                        ? 'Bloque jerárquico'
-                        : entity.level === 'subcategory'
-                          ? 'Subcategoría'
-                          : entity.level === 'extension'
-                            ? 'Extensión Cap. X'
-                            : 'Categoría clínica'}
-                    </Text>
-                  </View>
-                  <View style={[styles.metaBadge, { backgroundColor: palette.surfaceMuted }]}>
-                    <Text
-                      style={[styles.metaBadgeText, { color: palette.textSecondary }]}
-                      maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                    >
-                      {entity.source === 'who-api' ? 'OMS API' : 'Offline ES'}
+                      CIE-11 2026-01
                     </Text>
                   </View>
                 </View>
@@ -270,14 +338,15 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                       style={[styles.copiedText, { color: palette.successText }]}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                     >
-                      Código copiado: {finalCode}
+                      Copiado al portapapeles
                     </Text>
                   </View>
                 )}
 
-                {entity.parentCode && (
+                {entity.parent ? (
                   <Pressable
-                    onPress={() => onNavigateToCode(entity.parentCode!)}
+                    onPress={() => entity.parent && onOpenEntity(entity.parent.id)}
+                    accessibilityRole="link"
                     style={({ pressed }) => [
                       styles.parentLink,
                       {
@@ -285,43 +354,53 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                         borderColor: palette.border,
                       },
                     ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Ir al nivel superior ${entity.parentCode}`}
                   >
                     <Ionicons name="return-up-back-outline" size={18} color={colors.accent} />
                     <Text
                       style={[styles.parentLinkText, { color: colors.accent }]}
-                      maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                      maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                     >
-                      Nivel superior: {entity.parentCode}
+                      {[entity.parent.code, entity.parent.title].filter(Boolean).join(' · ')}
                     </Text>
                   </Pressable>
-                )}
+                ) : null}
               </View>
             </View>
 
-            {/* Definición clínica oficial */}
-            <View
-              style={[
-                styles.sectionCard,
-                { backgroundColor: palette.surface, borderColor: palette.border },
-              ]}
-            >
-              <Text
-                style={[styles.sectionTitle, { color: palette.textPrimary }]}
-                maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+            {/* Definición oficial */}
+            {entity.definition || entity.longDefinition ? (
+              <View
+                style={[
+                  styles.sectionCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
               >
-                Definición clínica oficial
-              </Text>
-              <Text
-                style={[styles.bodyText, { color: palette.textSecondary }]}
-                maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-              >
-                {entity.definition}
-              </Text>
-            </View>
+                <Text
+                  style={[styles.sectionTitle, { color: palette.textPrimary }]}
+                  maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                >
+                  Definición clínica oficial
+                </Text>
+                {entity.definition ? (
+                  <Text
+                    style={[styles.bodyText, { color: palette.textSecondary }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                  >
+                    {entity.definition}
+                  </Text>
+                ) : null}
+                {entity.longDefinition ? (
+                  <Text
+                    style={[styles.bodyText, { color: palette.textSecondary }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                  >
+                    {entity.longDefinition}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
 
-            {/* Nota de codificación OMS (color reservado de aviso) */}
+            {/* Nota de codificación OMS (color ámbar reservado) */}
             {entity.codingNote ? (
               <View
                 style={[
@@ -347,115 +426,21 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               </View>
             ) : null}
 
-            {/* Constructor interactivo de postcoordinación */}
-            {axisEntries.length > 0 && entity.level !== 'block' && (
-              <View
-                style={[
-                  styles.sectionCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}
-              >
-                <View style={styles.clusterHeader}>
-                  <Text
-                    style={[styles.sectionTitle, { color: palette.textPrimary, marginBottom: 0 }]}
-                    maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-                  >
-                    Postcoordinación CIE-11 (Clúster)
-                  </Text>
-                  {selectedExtensions.length > 0 && (
-                    <Pressable
-                      onPress={() => setSelectedExtensions([])}
-                      style={styles.clearClusterBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel="Limpiar calificadores de postcoordinación"
-                    >
-                      <Text
-                        style={[styles.clearClusterText, { color: colors.accent }]}
-                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                      >
-                        Limpiar
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
+            {/* Postcoordinación oficial multinivel SQLite */}
+            {code && finalCode && entity.axes.length > 0 ? (
+              <Postcoordination
+                axes={entity.axes}
+                selected={selected}
+                finalCode={finalCode}
+                familyColors={colors}
+                palette={palette}
+                onOpenAxis={setOpenAxis}
+                onClear={() => setSelected([])}
+              />
+            ) : null}
 
-                <Text
-                  style={[styles.helperText, { color: palette.textMuted }]}
-                  maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-                >
-                  Seleccione calificadores del Capítulo X para construir el código compuesto con «&»:
-                </Text>
-
-                {/* Vista previa del código compuesto */}
-                <View
-                  style={[
-                    styles.previewBox,
-                    { backgroundColor: colors.soft, borderColor: colors.border },
-                  ]}
-                >
-                  <Text
-                    style={[styles.previewLabel, { color: palette.textSecondary }]}
-                    maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                  >
-                    Código actual:
-                  </Text>
-                  <Text
-                    style={[styles.previewCode, { color: colors.accent }]}
-                    maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                  >
-                    {finalCode}
-                  </Text>
-                </View>
-
-                {axisEntries.map(([axis, options]) => (
-                  <View key={axis} style={styles.axisGroup}>
-                    <Text
-                      style={[styles.axisLabel, { color: palette.textSecondary }]}
-                      maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-                    >
-                      {AXIS_LABELS[axis] ?? axis}
-                    </Text>
-                    <View style={styles.chipWrap}>
-                      {options.map((opt) => {
-                        const active = selectedExtensions.some((s) => s.code === opt.code);
-                        return (
-                          <Pressable
-                            key={opt.code}
-                            onPress={() => toggleExtension(opt)}
-                            style={[
-                              styles.extChip,
-                              {
-                                backgroundColor: active ? colors.accent : palette.surfaceMuted,
-                                borderColor: active ? colors.accent : palette.border,
-                              },
-                            ]}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: active }}
-                            accessibilityLabel={`${opt.label}, código ${opt.code}`}
-                          >
-                            {active && (
-                              <Ionicons name="checkmark" size={16} color={colors.onAccent} />
-                            )}
-                            <Text
-                              style={[
-                                styles.extChipText,
-                                { color: active ? colors.onAccent : palette.textPrimary },
-                              ]}
-                              maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                            >
-                              {opt.label} ({opt.code})
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-                ))}
-              </View>
-            )}
-
-            {/* Subcategorías o entidades hijas */}
-            {childEntities.length > 0 && (
+            {/* Entidades hijas */}
+            {children.length > 0 && (
               <View
                 style={[
                   styles.sectionCard,
@@ -466,12 +451,13 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                   style={[styles.sectionTitle, { color: palette.textPrimary }]}
                   maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                 >
-                  Categorías contenidas ({childEntities.length})
+                  Contiene ({children.length})
                 </Text>
-                {childEntities.map((child) => (
+                {children.map((child) => (
                   <Pressable
-                    key={child.code}
-                    onPress={() => onNavigateToCode(child.code)}
+                    key={child.id}
+                    onPress={() => onOpenEntity(child.id)}
+                    accessibilityRole="link"
                     style={({ pressed }) => [
                       styles.childRow,
                       {
@@ -479,25 +465,24 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                         backgroundColor: pressed ? palette.surfaceMuted : 'transparent',
                       },
                     ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Abrir subcategoría ${child.code}, ${child.title}`}
                   >
-                    <View
-                      style={[
-                        styles.miniCode,
-                        { backgroundColor: colors.soft, borderColor: colors.border },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.miniCodeText, { color: colors.accent }]}
-                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                    {child.code ? (
+                      <View
+                        style={[
+                          styles.miniCode,
+                          { backgroundColor: colors.soft, borderColor: colors.border },
+                        ]}
                       >
-                        {child.code}
-                      </Text>
-                    </View>
+                        <Text
+                          style={[styles.miniCodeText, { color: colors.accent }]}
+                          maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                        >
+                          {child.code}
+                        </Text>
+                      </View>
+                    ) : null}
                     <Text
                       style={[styles.childTitle, { color: palette.textPrimary }]}
-                      numberOfLines={2}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                     >
                       {child.title}
@@ -520,7 +505,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                   style={[styles.sectionTitle, { color: palette.textPrimary }]}
                   maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                 >
-                  Incluye / Términos comprendidos
+                  Incluye
                 </Text>
                 {entity.inclusions.map((inc, idx) => (
                   <View key={`${inc}-${idx}`} style={styles.bulletRow}>
@@ -536,57 +521,11 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               </View>
             )}
 
-            {/* Exclusiones (color reservado de error/alerta) */}
-            {entity.exclusions.length > 0 && (
-              <View
-                style={[
-                  styles.sectionCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}
-              >
-                <Text
-                  style={[styles.sectionTitle, { color: palette.textPrimary }]}
-                  maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-                >
-                  Excluye (diagnóstico diferencial CIE-11)
-                </Text>
-                {entity.exclusions.map((exc, idx) => (
-                  <Pressable
-                    key={`${exc.targetCode}-${idx}`}
-                    onPress={() => onNavigateToCode(exc.targetCode)}
-                    style={({ pressed }) => [
-                      styles.exclusionRow,
-                      {
-                        backgroundColor: palette.dangerBg,
-                        borderColor: palette.dangerBorder,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Exclusión: ${exc.label}, ir al código ${exc.targetCode}`}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={[styles.exclusionLabel, { color: palette.dangerText }]}
-                        maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-                      >
-                        {exc.label}
-                      </Text>
-                      <Text
-                        style={[styles.exclusionTarget, { color: palette.dangerText }]}
-                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                      >
-                        Ir al código {exc.targetCode}
-                      </Text>
-                    </View>
-                    <Ionicons name="open-outline" size={18} color={palette.dangerText} />
-                  </Pressable>
-                ))}
-              </View>
-            )}
+            {renderReferences('Excluye', entity.exclusions, 'danger')}
+            {renderReferences('Se codifica en otra parte', entity.elsewhere, 'neutral')}
 
-            {/* Sinónimos e índice */}
-            {entity.synonyms.length > 0 && (
+            {/* Términos del índice */}
+            {entity.indexTerms.length > 0 && (
               <View
                 style={[
                   styles.sectionCard,
@@ -597,10 +536,10 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                   style={[styles.sectionTitle, { color: palette.textPrimary }]}
                   maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                 >
-                  Sinónimos y términos del índice
+                  Términos del índice
                 </Text>
                 <View style={styles.chipWrap}>
-                  {entity.synonyms.map((syn, idx) => (
+                  {indexTerms.map((syn, idx) => (
                     <View
                       key={`${syn}-${idx}`}
                       style={[styles.synonymTag, { backgroundColor: palette.surfaceMuted }]}
@@ -614,20 +553,47 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                     </View>
                   ))}
                 </View>
+                {entity.indexTerms.length > indexTerms.length ? (
+                  <Pressable
+                    onPress={() => setShowAllTerms(true)}
+                    style={styles.moreTermsBtn}
+                    accessibilityRole="button"
+                  >
+                    <Text
+                      style={[styles.parentLinkText, { color: colors.accent }]}
+                      maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                    >
+                      Ver los {entity.indexTerms.length} términos
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             )}
 
-            {/* Metadatos OMS Foundation */}
+            {/* Fuente y licencia oficial OMS */}
             <View style={styles.footerMeta}>
               <Text
                 style={[styles.footerMetaText, { color: palette.textMuted }]}
                 maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
               >
-                URI Fundación OMS: {entity.foundationUri}
+                Fuente: CIE-11, OMS, versión 2026-01 (CC BY-ND 3.0 IGO). {entity.uri}
               </Text>
             </View>
           </View>
         </ScrollView>
+
+        {openAxis ? (
+          <AxisPicker
+            axis={openAxis}
+            selectedIds={selected
+              .filter((item) => item.axis === openAxis.axis)
+              .map((item) => item.id)}
+            familyColors={colors}
+            palette={palette}
+            onToggle={(option) => setSelected((prev) => toggleValue(prev, openAxis, option))}
+            onClose={() => setOpenAxis(null)}
+          />
+        ) : null}
       </View>
     </Modal>
   );
@@ -761,6 +727,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     gap: SPACING.sm,
     paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
     borderRadius: RADII.md,
     borderWidth: 1,
   },
@@ -768,6 +735,7 @@ const styles = StyleSheet.create({
     fontFamily: FONT_KEYS.sansBold,
     fontWeight: 'normal',
     fontSize: 13,
+    flexShrink: 1,
   },
   sectionCard: {
     borderRadius: RADII.lg,
@@ -809,77 +777,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
-  clusterHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-  },
-  clearClusterBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    minWidth: TOUCH_TARGET_MIN,
-    paddingHorizontal: SPACING.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clearClusterText: {
-    fontFamily: FONT_KEYS.sansBold,
-    fontWeight: 'normal',
-    fontSize: 13,
-  },
-  helperText: {
-    fontFamily: FONT_KEYS.sans,
-    fontWeight: 'normal',
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  previewBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-  },
-  previewLabel: {
-    fontFamily: FONT_KEYS.sansBold,
-    fontWeight: 'normal',
-    fontSize: 12,
-  },
-  previewCode: {
-    fontFamily: FONT_KEYS.monoBold,
-    fontWeight: 'normal',
-    fontSize: 16,
-  },
-  axisGroup: {
-    marginTop: SPACING.xs,
-    gap: SPACING.xs,
-  },
-  axisLabel: {
-    fontFamily: FONT_KEYS.sansBold,
-    fontWeight: 'normal',
-    fontSize: 13,
-  },
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: SPACING.sm,
-  },
-  extChip: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  extChipText: {
-    fontFamily: FONT_KEYS.sansBold,
-    fontWeight: 'normal',
-    fontSize: 13,
   },
   childRow: {
     minHeight: 54,
@@ -906,6 +807,21 @@ const styles = StyleSheet.create({
     fontWeight: 'normal',
     fontSize: 14,
   },
+  exclusionRow: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: SPACING.md,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    gap: SPACING.sm,
+  },
+  exclusionLabel: {
+    flex: 1,
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 14,
+  },
   bulletRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -918,27 +834,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
   },
-  exclusionRow: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: SPACING.md,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    gap: SPACING.sm,
-  },
-  exclusionLabel: {
-    fontFamily: FONT_KEYS.sansBold,
-    fontWeight: 'normal',
-    fontSize: 14,
-  },
-  exclusionTarget: {
-    fontFamily: FONT_KEYS.mono,
-    fontWeight: 'normal',
-    fontSize: 12,
-    marginTop: 2,
-  },
   synonymTag: {
+    maxWidth: '100%',
     paddingHorizontal: SPACING.sm + 2,
     paddingVertical: SPACING.xs + 2,
     borderRadius: RADII.sm,
@@ -947,6 +844,11 @@ const styles = StyleSheet.create({
     fontFamily: FONT_KEYS.sans,
     fontWeight: 'normal',
     fontSize: 13,
+  },
+  moreTermsBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    alignSelf: 'flex-start',
+    justifyContent: 'center',
   },
   footerMeta: {
     paddingHorizontal: SPACING.xs,

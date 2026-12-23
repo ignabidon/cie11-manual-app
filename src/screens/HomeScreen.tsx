@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -8,9 +8,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSQLiteContext } from 'expo-sqlite';
 import { HomeHeroArtwork } from '../components/art/AtelierArtworks';
 import { FamilyShapeMark } from '../components/art/FamilyShapeMark';
-import { CIE11_LOCAL_ENTITIES } from '../data/cie11Catalog';
+import { getByCodes } from '../services/catalog';
 import {
   AppPalette,
   COLOR_FAMILIES,
@@ -24,34 +25,47 @@ import {
   SPACING,
   TOUCH_TARGET_MIN,
 } from '../theme';
-import { ICD11Entity, RecentConsultation } from '../types/icd11';
+import { EntitySummary, RecentConsultation } from '../types/icd11';
 
 interface HomeScreenProps {
   palette: AppPalette;
   bookmarkCodes: string[];
   recentConsultations: RecentConsultation[];
-  cachedEntities: Record<string, ICD11Entity>;
   onGoToSearch: () => void;
   onSelectFamily: (familyId: FamilyId) => void;
   onOpenCode: (code: string) => void;
-  onOpenSettings: () => void;
+  onOpenAbout: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   palette,
   bookmarkCodes,
   recentConsultations,
-  cachedEntities,
   onGoToSearch,
   onSelectFamily,
   onOpenCode,
-  onOpenSettings,
+  onOpenAbout,
 }) => {
+  const db = useSQLiteContext();
   const { width } = useWindowDimensions();
   const singleColumn = width < 340;
   const cardWidth = singleColumn ? '100%' : '48.5%';
+  const [fallbackSaved, setFallbackSaved] = useState<EntitySummary[]>([]);
 
-  // Muestra hasta 3 consultas recientes; si aún no hay, sugiere favoritos iniciales
+  useEffect(() => {
+    if (recentConsultations.length > 0 || bookmarkCodes.length === 0) {
+      setFallbackSaved([]);
+      return;
+    }
+    let active = true;
+    getByCodes(db, bookmarkCodes.slice(0, 3)).then((rows) => {
+      if (active) setFallbackSaved(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [db, recentConsultations.length, bookmarkCodes]);
+
   const continueItems = React.useMemo(() => {
     if (recentConsultations.length > 0) {
       return recentConsultations.slice(0, 3).map((item) => ({
@@ -61,22 +75,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         label: 'Reciente',
       }));
     }
+    const byCode = Object.fromEntries(
+      fallbackSaved.filter((e) => e.code).map((e) => [e.code!.toUpperCase(), e])
+    );
     return bookmarkCodes
       .slice(0, 3)
       .map((code) => {
-        const entity =
-          CIE11_LOCAL_ENTITIES.find((e) => e.code.toUpperCase() === code.toUpperCase()) ??
-          cachedEntities[code.toUpperCase()];
-        if (!entity) return null;
+        const entity = byCode[code.toUpperCase()];
+        if (!entity || !entity.code) return null;
         return {
           code: entity.code,
           title: entity.title,
-          chapterNumber: entity.chapterNumber,
+          chapterNumber: entity.chapter,
           label: 'Guardado',
         };
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  }, [recentConsultations, bookmarkCodes, cachedEntities]);
+  }, [recentConsultations, bookmarkCodes, fallbackSaved]);
 
   return (
     <ScrollView
@@ -85,7 +100,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     >
       <View style={styles.inner}>
         {/* Obra principal de portada — el texto nunca se superpone sobre el arte */}
-        <View style={width >= 600 ? { paddingHorizontal: SPACING.lg, paddingTop: SPACING.md } : undefined}>
+        <View
+          style={
+            width >= 600
+              ? { paddingHorizontal: SPACING.lg, paddingTop: SPACING.md }
+              : undefined
+          }
+        >
           <HomeHeroArtwork
             palette={palette}
             height={width >= 600 ? 220 : 184}
@@ -104,10 +125,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             style={[styles.heroSubtitle, { color: palette.textSecondary }]}
             maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
           >
-            Consulta clínica en español, sin conexión. Recorre capítulos, fichas y códigos compuestos con calma.
+            CIE-11 MMS 2026-01 completa en español, sin conexión. Recorre capítulos, fichas oficiales y códigos compuestos con calma.
           </Text>
 
-          {/* Acceso directo a búsqueda (>= 52 dp) */}
+          {/* Acceso directo a búsqueda (>= 54 dp) */}
           <Pressable
             onPress={onGoToSearch}
             style={({ pressed }) => [
@@ -126,7 +147,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               numberOfLines={1}
               maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
             >
-              Buscar código, síntoma o diagnóstico…
+              Buscar código, diagnóstico o sigla…
             </Text>
           </Pressable>
 
@@ -160,7 +181,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       accessibilityLabel={`Abrir ${item.code}, ${item.title}, capítulo ${item.chapterNumber}, familia ${family.name}`}
                     >
                       <FamilyShapeMark shape={family.shape} color={colors.accent} size={14} />
-                      <View style={[styles.codeChip, { backgroundColor: colors.soft, borderColor: colors.border }]}>
+                      <View
+                        style={[
+                          styles.codeChip,
+                          { backgroundColor: colors.soft, borderColor: colors.border },
+                        ]}
+                      >
                         <Text
                           style={[styles.codeChipText, { color: colors.accent }]}
                           maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
@@ -248,7 +274,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </View>
           </View>
 
-          {/* Pie discreto con acceso a atribución y ajustes OMS */}
+          {/* Pie discreto con acceso a atribución y avisos */}
           <View
             style={[
               styles.footerCard,
@@ -259,10 +285,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               style={[styles.footerText, { color: palette.textSecondary }]}
               maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
             >
-              Catálogo local en español disponible sin conexión. Consulta el aviso legal y la conexión con la API oficial de la OMS en Ajustes.
+              Versión 2026-01 completa guardada en el dispositivo para consulta 100 % sin conexión.
             </Text>
             <Pressable
-              onPress={onOpenSettings}
+              onPress={onOpenAbout}
               style={({ pressed }) => [
                 styles.footerBtn,
                 {
@@ -271,14 +297,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 },
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Abrir atribución CIE-11 y ajustes de la API de la OMS"
+              accessibilityLabel="Abrir fuente, licencia CIE-11 y avisos legales"
             >
-              <Ionicons name="options-outline" size={18} color={palette.primary} />
+              <Ionicons name="information-circle-outline" size={19} color={palette.primary} />
               <Text
                 style={[styles.footerBtnText, { color: palette.primary }]}
                 maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
               >
-                Atribución CIE-11 y ajustes OMS API
+                Fuente, licencia CIE-11 y avisos
               </Text>
             </Pressable>
           </View>

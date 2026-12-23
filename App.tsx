@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -9,6 +9,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import { useFonts } from 'expo-font';
 import {
   AtkinsonHyperlegible_400Regular,
@@ -21,115 +22,91 @@ import {
 import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces';
 import { BrandMark, SplashArtwork } from './src/components/art/AtelierArtworks';
 import { DiagnosisDetailModal } from './src/components/DiagnosisDetailModal';
-import { ApiSettingsScreen } from './src/screens/ApiSettingsScreen';
+import { AboutScreen } from './src/screens/AboutScreen';
 import { BookmarksScreen } from './src/screens/BookmarksScreen';
-import { ChaptersScreen } from './src/screens/ChaptersScreen';
+import { ExploreScreen } from './src/screens/ExploreScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { SearchScreen } from './src/screens/SearchScreen';
-import { getEntityByCode } from './src/services/hybridRepository';
-import { fetchWhoEntityDetails, isWhoApiConfigured } from './src/services/whoIcd11Api';
+import { DATABASE_NAME, getByCodes, getEntity } from './src/services/catalog';
 import {
-  cacheWhoEntity,
-  DEFAULT_WHO_CONFIG,
   loadBookmarkCodes,
-  loadCachedWhoEntities,
   loadRecentConsultations,
-  loadWhoApiConfig,
   recordRecentConsultation,
+  removeLegacyApiData,
   saveBookmarkCodes,
-  saveWhoApiConfig,
 } from './src/storage/localStore';
 import {
+  AppPalette,
   FamilyId,
   FONT_KEYS,
   FONT_MULTIPLIERS,
   getPalette,
   RADII,
   SPACING,
+  ThemeMode,
   TOUCH_TARGET_MIN,
 } from './src/theme';
-import { ICD11Entity, RecentConsultation, WHOApiCredentials } from './src/types/icd11';
+import { Entity, RecentConsultation } from './src/types/icd11';
 
 type TabKey = 'home' | 'search' | 'chapters' | 'bookmarks';
 
-function MainAppContent() {
-  const systemScheme = useColorScheme();
-  const [themeOverride, setThemeOverride] = useState<'light' | 'dark' | null>(null);
+const DATABASE_ASSET = { assetId: require('./assets/cie11-mms-es.db') };
+
+interface MainAppContentProps {
+  effectiveScheme: ThemeMode;
+  palette: AppPalette;
+  onToggleTheme: () => void;
+}
+
+function MainAppContent({
+  effectiveScheme,
+  palette,
+  onToggleTheme,
+}: MainAppContentProps) {
+  const db = useSQLiteContext();
   const [activeTab, setActiveTab] = useState<TabKey>('home');
   const [previousTab, setPreviousTab] = useState<TabKey>('home');
-  const [showSettings, setShowSettings] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [chapterFamilyJump, setChapterFamilyJump] = useState<FamilyId | null>(null);
-  const [selectedEntity, setSelectedEntity] = useState<ICD11Entity | null>(null);
+  const [selectedEntity, setSelectedEntity] = useState<Entity | null>(null);
+  const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
   const [bookmarkCodes, setBookmarkCodes] = useState<string[]>([]);
   const [recentList, setRecentList] = useState<RecentConsultation[]>([]);
-  const [apiConfig, setApiConfig] = useState<WHOApiCredentials>(DEFAULT_WHO_CONFIG);
-  const [cachedEntities, setCachedEntities] = useState<Record<string, ICD11Entity>>({});
-
-  const [fontsLoaded, fontError] = useFonts({
-    [FONT_KEYS.sans]: AtkinsonHyperlegible_400Regular,
-    [FONT_KEYS.sansBold]: AtkinsonHyperlegible_700Bold,
-    [FONT_KEYS.mono]: IBMPlexMono_500Medium,
-    [FONT_KEYS.monoBold]: IBMPlexMono_600SemiBold,
-    [FONT_KEYS.display]: Fraunces_600SemiBold,
-  });
-
-  const effectiveScheme = themeOverride ?? (systemScheme === 'dark' ? 'dark' : 'light');
-  const palette = getPalette(effectiveScheme);
-  const whoConfigured = isWhoApiConfigured(apiConfig);
 
   useEffect(() => {
     (async () => {
-      const [savedBookmarks, savedRecent, savedConfig, savedCache] = await Promise.all([
+      const [savedBookmarks, savedRecent] = await Promise.all([
         loadBookmarkCodes(),
         loadRecentConsultations(),
-        loadWhoApiConfig(),
-        loadCachedWhoEntities(),
+        removeLegacyApiData(),
       ]);
       setBookmarkCodes(savedBookmarks);
       setRecentList(savedRecent);
-      setApiConfig(savedConfig);
-      setCachedEntities(savedCache);
     })();
   }, []);
 
-  if (!fontsLoaded && !fontError) {
-    return (
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.background }]}>
-        <StatusBar style={effectiveScheme === 'dark' ? 'light' : 'dark'} />
-        <SplashArtwork palette={palette} />
-      </SafeAreaView>
-    );
-  }
-
-  const handleOpenEntity = async (entity: ICD11Entity) => {
+  const handleOpenEntity = async (id: number) => {
+    setNavigationNotice(null);
+    const entity = await getEntity(db, id);
+    if (!entity) return;
     setSelectedEntity(entity);
-    const updatedRecent = await recordRecentConsultation({
-      code: entity.code,
-      title: entity.title,
-      chapterNumber: entity.chapterNumber,
-    });
-    setRecentList(updatedRecent);
-
-    if (entity.source === 'who-api' && isWhoApiConfigured(apiConfig)) {
-      try {
-        const detailed = await fetchWhoEntityDetails(entity.id, apiConfig);
-        if (detailed) {
-          await cacheWhoEntity(detailed);
-          setCachedEntities((prev) => ({ ...prev, [detailed.code.toUpperCase()]: detailed }));
-          setSelectedEntity((current) =>
-            current && current.code === entity.code ? detailed : current
-          );
-        }
-      } catch {
-        // Mantiene la entidad resumida si no hay conectividad momentánea
-      }
+    if (entity.kind === 'category' && entity.code) {
+      setRecentList(
+        await recordRecentConsultation({
+          code: entity.code,
+          title: entity.title,
+          chapterNumber: entity.chapter,
+        })
+      );
     }
   };
 
-  const handleNavigateToCode = async (code: string) => {
-    const target = await getEntityByCode(code, apiConfig);
-    if (target) {
-      await handleOpenEntity(target);
+  const handleOpenCode = async (code: string) => {
+    const [match] = await getByCodes(db, [code]);
+    if (match) {
+      await handleOpenEntity(match.id);
+    } else {
+      setNavigationNotice(`El código ${code} no existe en la versión 2026-01 de la CIE-11.`);
     }
   };
 
@@ -142,24 +119,20 @@ function MainAppContent() {
     await saveBookmarkCodes(next);
   };
 
-  const handleSaveApiConfig = async (nextConfig: WHOApiCredentials) => {
-    setApiConfig(nextConfig);
-    await saveWhoApiConfig(nextConfig);
-  };
-
   const handleSelectTab = (tab: TabKey) => {
-    setShowSettings(false);
+    setShowAbout(false);
+    setNavigationNotice(null);
     setActiveTab(tab);
   };
 
-  const handleOpenSettings = () => {
+  const handleOpenAbout = () => {
     setPreviousTab(activeTab);
-    setShowSettings(true);
+    setShowAbout(true);
   };
 
   const handleJumpToFamily = (familyId: FamilyId) => {
     setChapterFamilyJump(familyId);
-    setShowSettings(false);
+    setShowAbout(false);
     setActiveTab('chapters');
   };
 
@@ -209,16 +182,14 @@ function MainAppContent() {
               numberOfLines={1}
               maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
             >
-              Offline · Español
+              2026-01 · Sin conexión
             </Text>
           </View>
         </Pressable>
 
         <View style={styles.topActions}>
           <Pressable
-            onPress={() =>
-              setThemeOverride(effectiveScheme === 'dark' ? 'light' : 'dark')
-            }
+            onPress={onToggleTheme}
             style={({ pressed }) => [
               styles.headerIconBtn,
               { backgroundColor: pressed ? palette.surfaceMuted : 'transparent' },
@@ -238,43 +209,50 @@ function MainAppContent() {
           </Pressable>
 
           <Pressable
-            onPress={() => (showSettings ? setShowSettings(false) : handleOpenSettings())}
+            onPress={() => (showAbout ? setShowAbout(false) : handleOpenAbout())}
             style={({ pressed }) => [
               styles.headerIconBtn,
               {
                 backgroundColor:
-                  showSettings || pressed ? palette.primarySoft : 'transparent',
+                  showAbout || pressed ? palette.primarySoft : 'transparent',
               },
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Ajustes de la API de la OMS y Acerca de"
+            accessibilityLabel="Acerca de, fuente CIE-11 y licencia"
           >
             <Ionicons
-              name={showSettings ? 'options' : 'options-outline'}
-              size={21}
-              color={showSettings ? palette.primary : palette.textPrimary}
+              name={showAbout ? 'information-circle' : 'information-circle-outline'}
+              size={22}
+              color={showAbout ? palette.primary : palette.textPrimary}
             />
-            {whoConfigured && (
-              <View
-                style={[
-                  styles.apiDot,
-                  { backgroundColor: palette.accentTeal, borderColor: palette.surface },
-                ]}
-              />
-            )}
           </Pressable>
         </View>
       </View>
 
-      {/* Contenido activo */}
+      {navigationNotice && !selectedEntity && (
+        <View
+          style={[
+            styles.noticeStrip,
+            { backgroundColor: palette.warningBg, borderBottomColor: palette.warningBorder },
+          ]}
+        >
+          <Text
+            accessibilityRole="alert"
+            style={[styles.navigationNotice, { color: palette.warningText }]}
+            maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+          >
+            {navigationNotice}
+          </Text>
+        </View>
+      )}
+
+      {/* Contenido de la pestaña activa */}
       <View style={[styles.mainBody, { backgroundColor: palette.background }]}>
-        {showSettings ? (
-          <ApiSettingsScreen
+        {showAbout ? (
+          <AboutScreen
             palette={palette}
-            config={apiConfig}
-            onSaveConfig={handleSaveApiConfig}
             onBack={() => {
-              setShowSettings(false);
+              setShowAbout(false);
               setActiveTab(previousTab);
             }}
           />
@@ -285,28 +263,26 @@ function MainAppContent() {
                 palette={palette}
                 bookmarkCodes={bookmarkCodes}
                 recentConsultations={recentList}
-                cachedEntities={cachedEntities}
                 onGoToSearch={() => handleSelectTab('search')}
                 onSelectFamily={handleJumpToFamily}
-                onOpenCode={handleNavigateToCode}
-                onOpenSettings={handleOpenSettings}
+                onOpenCode={handleOpenCode}
+                onOpenAbout={handleOpenAbout}
               />
             )}
             {activeTab === 'search' && (
               <SearchScreen
                 palette={palette}
-                apiConfig={apiConfig}
                 bookmarkCodes={bookmarkCodes}
-                onSelectEntity={handleOpenEntity}
+                onOpenEntity={handleOpenEntity}
                 onToggleBookmark={handleToggleBookmark}
               />
             )}
             {activeTab === 'chapters' && (
-              <ChaptersScreen
+              <ExploreScreen
                 palette={palette}
                 initialFamilyFilter={chapterFamilyJump}
                 onClearInitialFamilyFilter={() => setChapterFamilyJump(null)}
-                onSelectEntity={handleOpenEntity}
+                onOpenEntity={handleOpenEntity}
               />
             )}
             {activeTab === 'bookmarks' && (
@@ -314,8 +290,7 @@ function MainAppContent() {
                 palette={palette}
                 bookmarkCodes={bookmarkCodes}
                 recentConsultations={recentList}
-                cachedEntities={cachedEntities}
-                onOpenCode={handleNavigateToCode}
+                onOpenCode={handleOpenCode}
                 onToggleBookmark={handleToggleBookmark}
               />
             )}
@@ -333,7 +308,7 @@ function MainAppContent() {
       >
         <View style={styles.bottomBar}>
           {tabs.map((tab) => {
-            const selected = !showSettings && activeTab === tab.key;
+            const selected = !showAbout && activeTab === tab.key;
             return (
               <Pressable
                 key={tab.key}
@@ -376,23 +351,107 @@ function MainAppContent() {
         </View>
       </SafeAreaView>
 
-      {/* Ficha diagnóstica CIE-11 */}
+      {/* Modal de ficha diagnóstica CIE-11 */}
       <DiagnosisDetailModal
         entity={selectedEntity}
-        isBookmarked={selectedEntity ? bookmarkCodes.includes(selectedEntity.code) : false}
+        isBookmarked={selectedEntity?.code ? bookmarkCodes.includes(selectedEntity.code) : false}
         palette={palette}
         onClose={() => setSelectedEntity(null)}
         onToggleBookmark={handleToggleBookmark}
-        onNavigateToCode={handleNavigateToCode}
+        onOpenEntity={handleOpenEntity}
       />
     </SafeAreaView>
   );
 }
 
+class SqliteErrorBoundary extends React.Component<
+  { onError: () => void; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError();
+  }
+
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 export default function App() {
+  const systemScheme = useColorScheme();
+  const [themeOverride, setThemeOverride] = useState<ThemeMode | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const handleLoadError = useCallback(() => setLoadError(true), []);
+
+  const [fontsLoaded, fontError] = useFonts({
+    [FONT_KEYS.sans]: AtkinsonHyperlegible_400Regular,
+    [FONT_KEYS.sansBold]: AtkinsonHyperlegible_700Bold,
+    [FONT_KEYS.mono]: IBMPlexMono_500Medium,
+    [FONT_KEYS.monoBold]: IBMPlexMono_600SemiBold,
+    [FONT_KEYS.display]: Fraunces_600SemiBold,
+  });
+
+  const effectiveScheme: ThemeMode =
+    themeOverride ?? (systemScheme === 'dark' ? 'dark' : 'light');
+  const palette = getPalette(effectiveScheme);
+
+  const splashView = (
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.background }]}>
+      <StatusBar style={effectiveScheme === 'dark' ? 'light' : 'dark'} />
+      <SplashArtwork palette={palette} />
+    </SafeAreaView>
+  );
+
+  if (!fontsLoaded && !fontError) {
+    return <SafeAreaProvider>{splashView}</SafeAreaProvider>;
+  }
+
   return (
     <SafeAreaProvider>
-      <MainAppContent />
+      {loadError ? (
+        <SafeAreaView
+          style={[
+            styles.loading,
+            { backgroundColor: palette.background },
+          ]}
+        >
+          <View
+            style={[
+              styles.errorCard,
+              { backgroundColor: palette.dangerBg, borderColor: palette.dangerBorder },
+            ]}
+          >
+            <Text style={[styles.loadingText, { color: palette.dangerText }]}>
+              No se pudo abrir la CIE-11 guardada en el dispositivo. Verifique que haya espacio libre (o recargue la página para activar el almacenamiento aislado del navegador) y vuelva a abrir la app.
+            </Text>
+          </View>
+        </SafeAreaView>
+      ) : (
+        <SqliteErrorBoundary onError={handleLoadError}>
+          <Suspense fallback={splashView}>
+            <SQLiteProvider
+              databaseName={DATABASE_NAME}
+              assetSource={DATABASE_ASSET}
+              useSuspense
+            >
+              <MainAppContent
+                effectiveScheme={effectiveScheme}
+                palette={palette}
+                onToggleTheme={() =>
+                  setThemeOverride(effectiveScheme === 'dark' ? 'light' : 'dark')
+                }
+              />
+            </SQLiteProvider>
+          </Suspense>
+        </SqliteErrorBoundary>
+      )}
     </SafeAreaProvider>
   );
 }
@@ -445,14 +504,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  apiDot: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    borderWidth: 1.5,
+  noticeStrip: {
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+  },
+  navigationNotice: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: SPACING.xxl,
+  },
+  errorCard: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.xl,
+  },
+  loadingText: {
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
   },
   mainBody: {
     flex: 1,

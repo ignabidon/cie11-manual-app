@@ -32,7 +32,9 @@
       "baseUrl": "/cie11-manual-app"
     },
     "plugins": [
-      "expo-font"
+      "expo-font",
+      "expo-sqlite",
+      "expo-asset"
     ]
   }
 }

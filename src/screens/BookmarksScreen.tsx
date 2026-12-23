@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -7,10 +7,11 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSQLiteContext } from 'expo-sqlite';
 import { EmptyStateArtwork } from '../components/art/AtelierArtworks';
 import { FamilyShapeMark } from '../components/art/FamilyShapeMark';
-import { CIE11_LOCAL_ENTITIES } from '../data/cie11Catalog';
-import { getChapterByNumber } from '../services/hybridRepository';
+import { CHAPTER_STYLES } from '../data/chapterStyles';
+import { getByCodes } from '../services/catalog';
 import {
   AppPalette,
   CONTENT_MAX_WIDTH,
@@ -21,13 +22,12 @@ import {
   SPACING,
   TOUCH_TARGET_MIN,
 } from '../theme';
-import { ICD11Entity, RecentConsultation } from '../types/icd11';
+import { EntitySummary, RecentConsultation } from '../types/icd11';
 
 interface BookmarksScreenProps {
   palette: AppPalette;
   bookmarkCodes: string[];
   recentConsultations: RecentConsultation[];
-  cachedEntities: Record<string, ICD11Entity>;
   onOpenCode: (code: string) => void;
   onToggleBookmark: (code: string) => void;
 }
@@ -36,16 +36,27 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
   palette,
   bookmarkCodes,
   recentConsultations,
-  cachedEntities,
   onOpenCode,
   onToggleBookmark,
 }) => {
-  const resolveEntity = (code: string): ICD11Entity | undefined => {
-    return (
-      CIE11_LOCAL_ENTITIES.find((e) => e.code.toUpperCase() === code.toUpperCase()) ??
-      cachedEntities[code.toUpperCase()]
-    );
-  };
+  const db = useSQLiteContext();
+  const [saved, setSaved] = useState<Record<string, EntitySummary>>({});
+
+  useEffect(() => {
+    let active = true;
+    getByCodes(db, bookmarkCodes).then((entities) => {
+      if (active) {
+        setSaved(
+          Object.fromEntries(
+            entities.filter((item) => item.code).map((item) => [item.code!, item])
+          )
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [db, bookmarkCodes]);
 
   return (
     <ScrollView
@@ -94,12 +105,9 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
           </View>
         ) : (
           bookmarkCodes.map((code) => {
-            const entity = resolveEntity(code);
-            const chapter = entity ? getChapterByNumber(entity.chapterNumber) : undefined;
-            const { family, colors } = getChapterFamilyColors(
-              entity?.chapterNumber ?? '01',
-              palette.mode
-            );
+            const entity = saved[code];
+            const chapterNum = entity?.chapter ?? '01';
+            const { family, colors } = getChapterFamilyColors(chapterNum, palette.mode);
 
             return (
               <Pressable
@@ -114,7 +122,7 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
                   },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={`Abrir código guardado ${code}, ${entity?.title ?? ''}, familia ${family.name}`}
+                accessibilityLabel={`Abrir código guardado ${code}, ${entity?.title ?? ''}`}
               >
                 <FamilyShapeMark shape={family.shape} color={colors.accent} size={13} />
                 <View
@@ -137,12 +145,12 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
                   >
                     {entity?.title ?? `Código guardado ${code}`}
                   </Text>
-                  {chapter && (
+                  {entity && (
                     <Text
                       style={[styles.rowSubtitle, { color: palette.textMuted }]}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                     >
-                      Cap. {chapter.number} · {chapter.shortTitle} · {family.name}
+                      Cap. {entity.chapter} · {CHAPTER_STYLES[entity.chapter]?.shortTitle} · {family.name}
                     </Text>
                   )}
                 </View>
@@ -193,7 +201,10 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
           </View>
         ) : (
           recentConsultations.map((item) => {
-            const { family, colors } = getChapterFamilyColors(item.chapterNumber, palette.mode);
+            const { family, colors } = getChapterFamilyColors(
+              item.chapterNumber,
+              palette.mode
+            );
             return (
               <Pressable
                 key={`${item.code}-${item.timestamp}`}
