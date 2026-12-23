@@ -31,3 +31,19 @@ Al cambiar de versión, actualice también `DATABASE_NAME` en `src/services/cata
 Clasificación Internacional de Enfermedades, 11.ª revisión (CIE-11), Organización Mundial de la Salud (OMS), 2026, https://icd.who.int. Licencia [CC BY-ND 3.0 IGO](https://icd.who.int/en/docs/ICD11-license.pdf): el contenido de la OMS no se puede modificar. La licencia MIT de este repositorio se aplica solo al código y a los recursos visuales propios.
 
 La OMS no avala esta app. Es una herramienta de consulta y no reemplaza el criterio profesional.
+
+## Instalar en el teléfono (sin consola, sin tiendas)
+
+### Android: APK
+1. En GitHub, entrá a **Releases** del repositorio y descargá `manual-cie11.apk` de la última versión.
+2. Abrí el archivo descargado. Si Android lo pide, habilitá **«Instalar apps de origen desconocido»** para el navegador o el administrador de archivos que estés usando.
+3. Tocá **Instalar**. La app trae la CIE-11 completa dentro y no necesita conexión.
+
+Para generar un APK nuevo: pestaña **Actions → «Compilar APK Android» → Run workflow**. El APK se firma siempre con la misma clave (secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`), así que cada versión se instala encima de la anterior sin perder los guardados.
+
+### Android e iPhone: PWA
+1. Abrí https://ignabidon.github.io/cie11-manual-app/ con Chrome (Android) o Safari (iPhone).
+2. Esperá a que cargue la primera vez (descarga ~35 MB para quedar disponible sin conexión).
+3. Android: menú ⋮ → **Instalar app**. iPhone: botón Compartir → **Añadir a pantalla de inicio**.
+
+La versión web se regenera con `npx expo export --platform web --output-dir docs && node scripts/postprocess-pages.mjs`.
