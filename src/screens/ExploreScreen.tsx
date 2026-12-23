@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
   FlatList,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,53 +19,86 @@ import { FamilyShapeMark } from '../components/art/FamilyShapeMark';
 import { EntityRow } from '../components/EntityRow';
 import { CHAPTER_STYLES } from '../data/chapterStyles';
 import { getChapters, getChildren } from '../services/catalog';
+import { normalizeText } from '../services/searchText';
 import {
   AppPalette,
-  COLOR_FAMILIES,
   CONTENT_MAX_WIDTH,
-  FamilyId,
   FONT_KEYS,
   FONT_MULTIPLIERS,
   getChapterFamilyColors,
-  getFamilySlice,
   RADII,
   SPACING,
   TOUCH_TARGET_MIN,
 } from '../theme';
 import { EntitySummary } from '../types/icd11';
 
+type ChapterRangeKey = 'all' | '01-08' | '09-16' | '17-23' | '24-X';
+
+const CHAPTER_RANGES: Array<{
+  key: ChapterRangeKey;
+  label: string;
+  chapters?: Set<string>;
+}> = [
+  { key: 'all', label: 'Todos (28)' },
+  {
+    key: '01-08',
+    label: 'Cap. 01–08',
+    chapters: new Set(['01', '02', '03', '04', '05', '06', '07', '08']),
+  },
+  {
+    key: '09-16',
+    label: 'Cap. 09–16',
+    chapters: new Set(['09', '10', '11', '12', '13', '14', '15', '16']),
+  },
+  {
+    key: '17-23',
+    label: 'Cap. 17–23',
+    chapters: new Set(['17', '18', '19', '20', '21', '22', '23']),
+  },
+  {
+    key: '24-X',
+    label: 'Cap. 24–26, V, X',
+    chapters: new Set(['24', '25', '26', 'V', 'X']),
+  },
+];
+
 interface ExploreScreenProps {
   palette: AppPalette;
-  initialFamilyFilter?: FamilyId | null;
-  onClearInitialFamilyFilter?: () => void;
+  initialChapter?: EntitySummary | null;
+  onClearInitialChapter?: () => void;
   onOpenEntity: (id: number) => void;
 }
 
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   palette,
-  initialFamilyFilter = null,
-  onClearInitialFamilyFilter,
+  initialChapter = null,
+  onClearInitialChapter,
   onOpenEntity,
 }) => {
   const db = useSQLiteContext();
-  const [path, setPath] = useState<EntitySummary[]>([]);
+  const [path, setPath] = useState<EntitySummary[]>(() =>
+    initialChapter ? [initialChapter] : []
+  );
   const [items, setItems] = useState<EntitySummary[]>([]);
-  const [familyFilter, setFamilyFilter] = useState<FamilyId | null>(initialFamilyFilter);
+  const [rangeFilter, setRangeFilter] = useState<ChapterRangeKey>('all');
+  const [chapterQuery, setChapterQuery] = useState('');
   const rootScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const current = path[path.length - 1];
   const currentId = current?.id;
 
   useEffect(() => {
-    if (initialFamilyFilter) {
-      setPath([]);
-      setFamilyFilter(initialFamilyFilter);
+    if (initialChapter) {
+      setPath([initialChapter]);
+      setRangeFilter('all');
+      setChapterQuery('');
+      onClearInitialChapter?.();
     }
-  }, [initialFamilyFilter]);
+  }, [initialChapter, onClearInitialChapter]);
 
   useEffect(() => {
     rootScrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [familyFilter]);
+  }, [rangeFilter]);
 
   useEffect(() => {
     let active = true;
@@ -86,13 +120,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     return () => subscription.remove();
   }, [currentId]);
 
-  const handleSetFilter = (next: FamilyId | null) => {
-    setFamilyFilter(next);
-    if (onClearInitialFamilyFilter) {
-      onClearInitialFamilyFilter();
-    }
-  };
-
   const handlePress = (item: EntitySummary) => {
     if (item.hasChildren) {
       setPath((prev) => [...prev, item]);
@@ -101,10 +128,50 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
   };
 
+  const handleQueryChange = (text: string) => {
+    setChapterQuery(text);
+    if (text.trim().length > 0 && rangeFilter !== 'all') {
+      setRangeFilter('all');
+    }
+  };
+
+  const handleSelectRange = (key: ChapterRangeKey) => {
+    setRangeFilter(key);
+    if (chapterQuery.length > 0) {
+      setChapterQuery('');
+    }
+  };
+
+  const filteredChapters = useMemo(() => {
+    if (currentId !== undefined) return [];
+    const trimmed = chapterQuery.trim();
+    if (trimmed.length > 0) {
+      const words = normalizeText(trimmed).split(/\s+/).filter(Boolean);
+      return items.filter((ch) => {
+        const haystack = normalizeText(
+          [
+            ch.chapter,
+            ch.codeRange ?? '',
+            ch.title,
+            CHAPTER_STYLES[ch.chapter]?.shortTitle ?? '',
+          ].join(' ')
+        );
+        return words.every((w) => haystack.includes(w));
+      });
+    }
+    const activeRange = CHAPTER_RANGES.find((r) => r.key === rangeFilter);
+    if (!activeRange?.chapters) return items;
+    return items.filter((ch) => activeRange.chapters!.has(ch.chapter.toUpperCase()));
+  }, [currentId, items, chapterQuery, rangeFilter]);
+
   if (current) {
     const previous = path[path.length - 2];
     const { family, colors } = getChapterFamilyColors(current.chapter, palette.mode);
     const label = current.code ?? current.codeRange;
+    const eyebrowText =
+      current.kind === 'chapter'
+        ? `Capítulo ${current.chapter}`
+        : `Capítulo ${current.chapter} · ${CHAPTER_STYLES[current.chapter]?.shortTitle ?? 'CIE-11'}`;
 
     return (
       <View style={[styles.container, { backgroundColor: palette.background }]}>
@@ -154,7 +221,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       style={[styles.familyEyebrowText, { color: colors.accent }]}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                     >
-                      {family.name} · Capítulo {current.chapter}
+                      {eyebrowText}
                     </Text>
                   </View>
 
@@ -235,15 +302,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     );
   }
 
-  const visibleFamilies = familyFilter
-    ? COLOR_FAMILIES.filter((f) => f.id === familyFilter)
-    : COLOR_FAMILIES;
-
   return (
     <ScrollView
       ref={rootScrollRef}
       style={[styles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={styles.scrollContent}
+      keyboardShouldPersistTaps="handled"
     >
       <View style={styles.inner}>
         <ChaptersGalleryBanner palette={palette} height={88} />
@@ -259,8 +323,41 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             style={[styles.introSubtitle, { color: palette.textSecondary }]}
             maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
           >
-            Los 28 capítulos oficiales (versión 2026-01) agrupados en 8 familias cromáticas con forma y número propios.
+            Los 28 capítulos oficiales de la CIE-11 (versión 2026-01) en orden numérico. El color y la forma acompañan cada capítulo como referencia visual.
           </Text>
+        </View>
+
+        <View style={styles.searchWrap}>
+          <View
+            style={[
+              styles.searchInputRow,
+              { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+            ]}
+          >
+            <Ionicons name="search-outline" size={19} color={palette.textMuted} />
+            <TextInput
+              nativeID="chapters-filter"
+              value={chapterQuery}
+              onChangeText={handleQueryChange}
+              placeholder="Filtrar capítulo por número, código o tema…"
+              placeholderTextColor={palette.textMuted}
+              style={[styles.searchInput, { color: palette.textPrimary }]}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              accessibilityLabel="Filtrar capítulo por número, código o tema"
+            />
+            {chapterQuery.length > 0 && (
+              <Pressable
+                onPress={() => setChapterQuery('')}
+                style={styles.clearBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Limpiar filtro de capítulos"
+              >
+                <Ionicons name="close-circle" size={21} color={palette.textMuted} />
+              </Pressable>
+            )}
+          </View>
         </View>
 
         <ScrollView
@@ -268,60 +365,31 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
         >
-          <Pressable
-            onPress={() => handleSetFilter(null)}
-            style={[
-              styles.filterChip,
-              {
-                backgroundColor: familyFilter === null ? palette.textPrimary : palette.surface,
-                borderColor: familyFilter === null ? palette.textPrimary : palette.border,
-              },
-            ]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: familyFilter === null }}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                { color: familyFilter === null ? palette.background : palette.textPrimary },
-              ]}
-              maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
-            >
-              Todas (28)
-            </Text>
-          </Pressable>
-
-          {COLOR_FAMILIES.map((family) => {
-            const colors = getFamilySlice(family, palette.mode);
-            const selected = familyFilter === family.id;
+          {CHAPTER_RANGES.map((range) => {
+            const selected = chapterQuery.trim().length === 0 && rangeFilter === range.key;
             return (
               <Pressable
-                key={family.id}
-                onPress={() => handleSetFilter(selected ? null : family.id)}
+                key={range.key}
+                onPress={() => handleSelectRange(range.key)}
                 style={[
                   styles.filterChip,
                   {
-                    backgroundColor: selected ? colors.accent : palette.surface,
-                    borderColor: selected ? colors.accent : colors.border,
+                    backgroundColor: selected ? palette.textPrimary : palette.surface,
+                    borderColor: selected ? palette.textPrimary : palette.border,
                   },
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
-                accessibilityLabel={`Filtrar por familia ${family.name}`}
+                accessibilityLabel={`Mostrar ${range.label}`}
               >
-                <FamilyShapeMark
-                  shape={family.shape}
-                  color={selected ? colors.onAccent : colors.accent}
-                  size={13}
-                />
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: selected ? colors.onAccent : colors.accent },
+                    { color: selected ? palette.background : palette.textPrimary },
                   ]}
                   maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
                 >
-                  {family.name}
+                  {range.label}
                 </Text>
               </Pressable>
             );
@@ -329,89 +397,110 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         </ScrollView>
 
         <View style={styles.listPad}>
-          {visibleFamilies.map((family) => {
-            const colors = getFamilySlice(family, palette.mode);
-            const groupChapters = items.filter((ch) =>
-              family.chapters.includes(ch.chapter.toUpperCase())
-            );
-            return (
-              <View key={family.id} style={styles.familyGroup}>
-                <View style={styles.familyGroupHeader}>
-                  <FamilyShapeMark shape={family.shape} color={colors.accent} size={14} />
-                  <Text
-                    style={[styles.familyGroupTitle, { color: colors.accent }]}
-                    maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+          {filteredChapters.length === 0 ? (
+            <View
+              style={[
+                styles.emptyCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text
+                style={[styles.emptyTitle, { color: palette.textPrimary }]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+              >
+                Sin capítulos que coincidan con «{chapterQuery}»
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setChapterQuery('');
+                  setRangeFilter('all');
+                }}
+                style={({ pressed }) => [
+                  styles.resetBtn,
+                  {
+                    backgroundColor: pressed ? palette.primarySoft : palette.surfaceMuted,
+                    borderColor: palette.borderStrong,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Mostrar los 28 capítulos"
+              >
+                <Text
+                  style={[styles.resetBtnText, { color: palette.primary }]}
+                  maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                >
+                  Mostrar los 28 capítulos
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            filteredChapters.map((item) => {
+              const { family, colors } = getChapterFamilyColors(item.chapter, palette.mode);
+              const shortTitle = CHAPTER_STYLES[item.chapter]?.shortTitle;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => handlePress(item)}
+                  style={({ pressed }) => [
+                    styles.chapterCard,
+                    {
+                      backgroundColor: pressed ? colors.soft : palette.surface,
+                      borderColor: palette.border,
+                      borderLeftColor: colors.accent,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Capítulo ${item.chapter}, ${item.title}`}
+                >
+                  <View
+                    style={[
+                      styles.chapterNumberBadge,
+                      { backgroundColor: colors.soft, borderColor: colors.border },
+                    ]}
                   >
-                    {family.name.toUpperCase()} · {family.domain.toUpperCase()}
-                  </Text>
-                </View>
-
-                {groupChapters.map((item) => {
-                  const shortTitle = CHAPTER_STYLES[item.chapter]?.shortTitle;
-                  return (
-                    <Pressable
-                      key={item.id}
-                      onPress={() => handlePress(item)}
-                      style={({ pressed }) => [
-                        styles.chapterCard,
-                        {
-                          backgroundColor: pressed ? colors.soft : palette.surface,
-                          borderColor: palette.border,
-                        },
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Capítulo ${item.chapter}, ${item.title}, familia ${family.name}`}
+                    <Text
+                      style={[styles.chapterNumberText, { color: colors.accent }]}
+                      maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
                     >
-                      <View
-                        style={[
-                          styles.chapterNumberBadge,
-                          { backgroundColor: colors.soft, borderColor: colors.border },
-                        ]}
-                      >
+                      {item.chapter}
+                    </Text>
+                  </View>
+
+                  <View style={styles.chapterCardBody}>
+                    <View style={styles.chapterMetaRow}>
+                      <FamilyShapeMark shape={family.shape} color={colors.accent} size={12} />
+                      {item.codeRange ? (
                         <Text
-                          style={[styles.chapterNumberText, { color: colors.accent }]}
-                          maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
+                          style={[styles.codeRangePill, { color: colors.accent }]}
+                          maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                         >
-                          {item.chapter}
+                          {item.codeRange}
                         </Text>
-                      </View>
-
-                      <View style={styles.chapterCardBody}>
-                        <View style={styles.chapterMetaRow}>
-                          {item.codeRange ? (
-                            <Text
-                              style={[styles.codeRangePill, { color: colors.accent }]}
-                              maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                            >
-                              {item.codeRange}
-                            </Text>
-                          ) : null}
-                          {shortTitle ? (
-                            <Text
-                              style={[styles.shortLabel, { color: palette.textMuted }]}
-                              numberOfLines={1}
-                              maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                            >
-                              {shortTitle}
-                            </Text>
-                          ) : null}
-                        </View>
-
+                      ) : null}
+                      {shortTitle ? (
                         <Text
-                          style={[styles.chapterCardTitle, { color: palette.textPrimary }]}
-                          maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                          style={[styles.shortLabel, { color: palette.textMuted }]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                         >
-                          {item.title}
+                          {shortTitle}
                         </Text>
-                      </View>
+                      ) : null}
+                    </View>
 
-                      <Ionicons name="chevron-forward" size={20} color={palette.textMuted} />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            );
-          })}
+                    <Text
+                      style={[styles.chapterCardTitle, { color: palette.textPrimary }]}
+                      maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                    >
+                      {item.title}
+                    </Text>
+                  </View>
+
+                  <Ionicons name="chevron-forward" size={20} color={palette.textMuted} />
+                </Pressable>
+              );
+            })
+          )}
         </View>
       </View>
     </ScrollView>
@@ -454,6 +543,35 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
+  searchWrap: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.xs,
+    paddingBottom: SPACING.xs,
+  },
+  searchInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: RADII.lg,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    minHeight: TOUCH_TARGET_MIN,
+    gap: SPACING.sm,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 15,
+    paddingVertical: SPACING.sm,
+  },
+  clearBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.pill,
+  },
   filterRow: {
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
@@ -476,24 +594,32 @@ const styles = StyleSheet.create({
   listPad: {
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.sm,
+    gap: SPACING.sm,
+  },
+  emptyCard: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.xl,
+    alignItems: 'center',
     gap: SPACING.md,
   },
-  familyGroup: {
-    gap: SPACING.sm,
-    marginBottom: SPACING.sm,
-  },
-  familyGroupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    paddingTop: SPACING.xs,
-  },
-  familyGroupTitle: {
+  emptyTitle: {
     fontFamily: FONT_KEYS.sansBold,
     fontWeight: 'normal',
-    fontSize: 12,
-    letterSpacing: 0.6,
-    flex: 1,
+    fontSize: 16,
+    textAlign: 'center',
+  },
+  resetBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.lg,
+    justifyContent: 'center',
+  },
+  resetBtnText: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 14,
   },
   chapterCard: {
     minHeight: 74,
@@ -501,6 +627,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: RADII.md,
     borderWidth: 1,
+    borderLeftWidth: 4,
     padding: SPACING.md,
     gap: SPACING.md,
   },

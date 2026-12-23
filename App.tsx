@@ -37,7 +37,6 @@ import {
 } from './src/storage/localStore';
 import {
   AppPalette,
-  FamilyId,
   FONT_KEYS,
   FONT_MULTIPLIERS,
   getPalette,
@@ -46,7 +45,7 @@ import {
   ThemeMode,
   TOUCH_TARGET_MIN,
 } from './src/theme';
-import { Entity, RecentConsultation } from './src/types/icd11';
+import { Entity, EntitySummary, RecentConsultation } from './src/types/icd11';
 
 type TabKey = 'home' | 'search' | 'chapters' | 'bookmarks';
 
@@ -67,7 +66,7 @@ function MainAppContent({
   const [activeTab, setActiveTab] = useState<TabKey>('home');
   const [previousTab, setPreviousTab] = useState<TabKey>('home');
   const [showAbout, setShowAbout] = useState(false);
-  const [chapterFamilyJump, setChapterFamilyJump] = useState<FamilyId | null>(null);
+  const [chapterJump, setChapterJump] = useState<EntitySummary | null>(null);
   const [selectedEntity, setSelectedEntity] = useState<Entity | null>(null);
   const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
   const [bookmarkCodes, setBookmarkCodes] = useState<string[]>([]);
@@ -122,6 +121,7 @@ function MainAppContent({
   const handleSelectTab = (tab: TabKey) => {
     setShowAbout(false);
     setNavigationNotice(null);
+    setChapterJump(null);
     setActiveTab(tab);
   };
 
@@ -130,11 +130,23 @@ function MainAppContent({
     setShowAbout(true);
   };
 
-  const handleJumpToFamily = (familyId: FamilyId) => {
-    setChapterFamilyJump(familyId);
+  const handleOpenChapter = useCallback((chapter: EntitySummary) => {
+    setChapterJump(chapter);
     setShowAbout(false);
+    setNavigationNotice(null);
     setActiveTab('chapters');
-  };
+  }, []);
+
+  const handleGoToChapters = useCallback(() => {
+    setChapterJump(null);
+    setShowAbout(false);
+    setNavigationNotice(null);
+    setActiveTab('chapters');
+  }, []);
+
+  const handleClearChapterJump = useCallback(() => {
+    setChapterJump(null);
+  }, []);
 
   const tabs: Array<{
     key: TabKey;
@@ -264,7 +276,8 @@ function MainAppContent({
                 bookmarkCodes={bookmarkCodes}
                 recentConsultations={recentList}
                 onGoToSearch={() => handleSelectTab('search')}
-                onSelectFamily={handleJumpToFamily}
+                onSelectChapter={handleOpenChapter}
+                onGoToChapters={handleGoToChapters}
                 onOpenCode={handleOpenCode}
                 onOpenAbout={handleOpenAbout}
               />
@@ -280,8 +293,8 @@ function MainAppContent({
             {activeTab === 'chapters' && (
               <ExploreScreen
                 palette={palette}
-                initialFamilyFilter={chapterFamilyJump}
-                onClearInitialFamilyFilter={() => setChapterFamilyJump(null)}
+                initialChapter={chapterJump}
+                onClearInitialChapter={handleClearChapterJump}
                 onOpenEntity={handleOpenEntity}
               />
             )}

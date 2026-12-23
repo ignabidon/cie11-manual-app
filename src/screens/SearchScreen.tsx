@@ -123,6 +123,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
           >
             <Ionicons name="search-outline" size={20} color={palette.textMuted} />
             <TextInput
+              nativeID="search-cie11"
               value={query}
               onChangeText={setQuery}
               placeholder="Buscar código (ej. 5A11, BA00), diagnóstico o sigla..."
@@ -223,7 +224,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
                   ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  accessibilityLabel={`Filtrar capítulo ${ch.chapter}, ${shortTitle}, familia ${family.name}`}
+                  accessibilityLabel={`Filtrar capítulo ${ch.chapter}, ${shortTitle}`}
                 >
                   <FamilyShapeMark
                     shape={family.shape}
@@ -321,7 +322,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
                 entity={item}
                 palette={palette}
                 highlightQuery={query}
-                subtitle={`Cap. ${item.chapter} · ${shortTitle} · ${family.name}`}
+                subtitle={`Cap. ${item.chapter} · ${shortTitle}`}
                 onPress={() => onOpenEntity(item.id)}
                 trailing={
                   code && item.kind === 'category' ? (

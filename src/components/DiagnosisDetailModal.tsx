@@ -281,7 +281,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                     style={[styles.familyEyebrowText, { color: colors.accent }]}
                     maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                   >
-                    {family.name} · Capítulo {entity.chapter}
+                    Capítulo {entity.chapter} · {CHAPTER_STYLES[entity.chapter]?.shortTitle ?? 'CIE-11'}
                   </Text>
                 </View>
 

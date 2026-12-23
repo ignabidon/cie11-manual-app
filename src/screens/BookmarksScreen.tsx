@@ -150,7 +150,7 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
                       style={[styles.rowSubtitle, { color: palette.textMuted }]}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                     >
-                      Cap. {entity.chapter} · {CHAPTER_STYLES[entity.chapter]?.shortTitle} · {family.name}
+                      Cap. {entity.chapter} · {CHAPTER_STYLES[entity.chapter]?.shortTitle ?? 'CIE-11'}
                     </Text>
                   )}
                 </View>
@@ -245,7 +245,7 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
                     style={[styles.rowSubtitle, { color: palette.textMuted }]}
                     maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                   >
-                    Capítulo {item.chapterNumber} · {family.name}
+                    Cap. {item.chapterNumber} · {CHAPTER_STYLES[item.chapterNumber]?.shortTitle ?? 'CIE-11'}
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
