@@ -46,6 +46,7 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
             echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
           fi
+          printf "\n" >> android/gradle.properties
           cat >> android/gradle.properties <<PROPS
           CIE11_STORE_FILE=release.keystore
           CIE11_STORE_PASSWORD=$KS_PASS
