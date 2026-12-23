@@ -373,9 +373,12 @@ export const EmptyStateArtwork: React.FC<EmptyStateArtworkProps> = ({
 
 /**
  * Pantalla de carga / splash serena mientras terminan de cargar las fuentes offline.
+ * Reproduce el emblema «Portal de luz» diseñado en Canva.
  */
 export const SplashArtwork: React.FC<BaseArtProps> = ({ palette }) => {
   const cobalto = getFamilySlice(getFamilyById('cobalto'), palette.mode);
+  const teal = getFamilySlice(getFamilyById('teal'), palette.mode);
+  const coral = getFamilySlice(getFamilyById('coral'), palette.mode);
 
   return (
     <View
@@ -387,27 +390,32 @@ export const SplashArtwork: React.FC<BaseArtProps> = ({ palette }) => {
       <View
         style={[
           styles.splashIconFrame,
-          { borderColor: palette.border, backgroundColor: cobalto.soft },
+          { borderColor: palette.border, backgroundColor: palette.surface },
         ]}
       >
         <Svg width="104" height="104" viewBox="0 0 100 100">
-          <Rect width="100" height="100" fill={cobalto.soft} />
-          <Polygon points="0,100 0,34 46,10 66,100" fill={cobalto.accent} />
-          <Polygon points="46,10 100,26 100,100 66,100" fill={palette.artSand} />
-          <Polygon points="22,100 66,100 54,56" fill={palette.artSky} fillOpacity="0.9" />
-          <Polygon points="0,34 46,10 36,60" fill={palette.artSun} fillOpacity="0.52" />
-          <Circle cx="76" cy="30" r="9" fill={palette.artSun} />
-          <Path
-            d="M66 78V58A9 9 0 0 1 84 58V78Z"
-            fill={palette.artSkyLight}
-            stroke={palette.artLine}
-            strokeWidth="1.6"
-          />
+          <Rect width="100" height="100" fill={palette.surface} />
+          {/* Prisma arquitectónico izquierdo (cobalto) y derecho (teal) */}
+          <Polygon points="24,25 42,17 42,76 24,76" fill={cobalto.accent} />
+          <Polygon points="58,17 76,25 76,76 58,76" fill={teal.accent} />
+          <Polygon points="42,17 58,17 58,42 42,42" fill={cobalto.accent} fillOpacity="0.85" />
+          {/* Facetas laterales arena y coral */}
+          <Polygon points="37,35 37,76 19,82" fill={palette.artSand} />
+          <Polygon points="63,35 81,82 63,76" fill={coral.accent} />
+          {/* Base facetada */}
+          <Polygon points="19,82 60,82 34,90" fill={coral.accent} fillOpacity="0.9" />
+          <Polygon points="60,82 81,82 68,90 34,90" fill={cobalto.accent} />
+          {/* Arco central luminoso con tres peldaños */}
+          <Path d="M37 78V45A13 13 0 0 1 63 45V78Z" fill={palette.artSkyLight} />
+          <Rect x="44" y="63" width="12" height="2.8" fill={palette.surface} />
+          <Rect x="42" y="68" width="16" height="2.8" fill={palette.surface} />
+          <Rect x="40" y="73" width="20" height="2.8" fill={palette.surface} />
+          {/* Disco solar coronando el umbral */}
+          <Circle cx="50" cy="21" r="11.5" fill={palette.artSun} />
         </Svg>
       </View>
       <View style={styles.splashTextWrap}>
         <Svg width="210" height="36" viewBox="0 0 210 36">
-          {/* Título accesible gestionado en App.tsx si se usa como wrapper */}
           <Rect x="78" y="16" width="54" height="3" rx="1.5" fill={cobalto.accent} opacity="0.5" />
         </Svg>
       </View>
@@ -415,12 +423,14 @@ export const SplashArtwork: React.FC<BaseArtProps> = ({ palette }) => {
   );
 };
 
-/** Emblema compacto geométrico para la cabecera superior (36x36) */
+/** Emblema compacto «Portal de luz» para la cabecera superior (34x34) */
 export const BrandMark: React.FC<BaseArtProps & { size?: number }> = ({
   palette,
   size = 34,
 }) => {
   const cobalto = getFamilySlice(getFamilyById('cobalto'), palette.mode);
+  const teal = getFamilySlice(getFamilyById('teal'), palette.mode);
+  const coral = getFamilySlice(getFamilyById('coral'), palette.mode);
   return (
     <View
       style={{
@@ -435,16 +445,17 @@ export const BrandMark: React.FC<BaseArtProps & { size?: number }> = ({
       importantForAccessibility="no-hide-descendants"
     >
       <Svg width={size} height={size} viewBox="0 0 100 100">
-        <Rect width="100" height="100" fill={cobalto.soft} />
-        <Polygon points="0,100 0,34 48,10 68,100" fill={cobalto.accent} />
-        <Polygon points="48,10 100,26 100,100 68,100" fill={palette.artSand} />
-        <Circle cx="76" cy="30" r="10" fill={palette.artSun} />
-        <Path
-          d="M64 80V58A10 10 0 0 1 84 58V80Z"
-          fill={palette.artSkyLight}
-          stroke={palette.artLine}
-          strokeWidth="2.4"
-        />
+        <Rect width="100" height="100" fill={palette.surface} />
+        <Polygon points="20,24 42,15 42,78 20,78" fill={cobalto.accent} />
+        <Polygon points="58,15 80,24 80,78 58,78" fill={teal.accent} />
+        <Polygon points="35,34 35,78 15,85" fill={palette.artSand} />
+        <Polygon points="65,34 85,85 65,78" fill={coral.accent} />
+        <Polygon points="15,85 58,85 32,93" fill={coral.accent} />
+        <Polygon points="58,85 85,85 70,93 32,93" fill={cobalto.accent} />
+        <Path d="M35 80V45A15 15 0 0 1 65 45V80Z" fill={palette.artSkyLight} />
+        <Rect x="42" y="67" width="16" height="3.5" fill={palette.surface} />
+        <Rect x="39" y="73.5" width="22" height="3.5" fill={palette.surface} />
+        <Circle cx="50" cy="20" r="12.5" fill={palette.artSun} />
       </Svg>
     </View>
   );
