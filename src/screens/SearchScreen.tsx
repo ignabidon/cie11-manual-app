@@ -11,12 +11,27 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  ChapterFamilyArtwork,
+  EmptyStateArtwork,
+} from '../components/art/AtelierArtworks';
+import { FamilyShapeMark } from '../components/art/FamilyShapeMark';
+import {
   getAllChapters,
   getChapterByNumber,
   searchHybridCatalog,
 } from '../services/hybridRepository';
 import { isWhoApiConfigured } from '../services/whoIcd11Api';
-import { AppPalette } from '../theme/colors';
+import {
+  AppPalette,
+  CONTENT_MAX_WIDTH,
+  FONT_KEYS,
+  FONT_MULTIPLIERS,
+  getChapterFamilyColors,
+  getFamilyForChapter,
+  RADII,
+  SPACING,
+  TOUCH_TARGET_MIN,
+} from '../theme';
 import { ICD11Entity, SearchMatchInfo, WHOApiCredentials } from '../types/icd11';
 
 interface SearchScreenProps {
@@ -46,6 +61,33 @@ const MATCH_FIELD_LABELS: Record<SearchMatchInfo['matchedField'], string> = {
   definition: 'Definición',
 };
 
+function renderHighlightedTitle(
+  title: string,
+  query: string,
+  highlightBg: string
+): React.ReactNode {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return title;
+
+  const strip = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const normTitle = strip(title);
+  const normQuery = strip(cleanQuery);
+  const idx = normTitle.indexOf(normQuery);
+  if (idx === -1) return title;
+
+  const before = title.slice(0, idx);
+  const match = title.slice(idx, idx + cleanQuery.length);
+  const after = title.slice(idx + cleanQuery.length);
+
+  return (
+    <>
+      {before}
+      <Text style={{ backgroundColor: highlightBg, borderRadius: 4 }}>{match}</Text>
+      {after}
+    </>
+  );
+}
+
 export const SearchScreen: React.FC<SearchScreenProps> = ({
   palette,
   apiConfig,
@@ -62,6 +104,8 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
 
   const chapters = getAllChapters();
   const whoReady = isWhoApiConfigured(apiConfig);
+  const activeVignetteFamily = chapterFilter ? getFamilyForChapter(chapterFilter).id : 'cobalto';
+  const showVignette = query.trim().length === 0;
 
   useEffect(() => {
     let active = true;
@@ -84,237 +128,355 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
 
   return (
     <View style={[styles.container, { backgroundColor: palette.background }]}>
-      {/* Buscador principal */}
-      <View style={[styles.searchBoxWrap, { backgroundColor: palette.surface, borderBottomColor: palette.border }]}>
+      <View style={styles.innerColumn}>
+        {/* Viñeta artística compacta (58 dp) antes de escribir — se recoge al buscar */}
+        {showVignette && (
+          <View style={[styles.vignetteWrap, { borderBottomColor: palette.border }]}>
+            <ChapterFamilyArtwork
+              familyId={activeVignetteFamily}
+              palette={palette}
+              variant="vignette"
+              height={58}
+            />
+          </View>
+        )}
+
+        {/* Cabecera de búsqueda */}
         <View
           style={[
-            styles.searchInputRow,
-            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+            styles.searchBoxWrap,
+            { backgroundColor: palette.surface, borderBottomColor: palette.border },
           ]}
         >
-          <Ionicons name="search-outline" size={20} color={palette.textMuted} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Buscar código (ej. 5A11, BA00) o diagnóstico..."
-            placeholderTextColor={palette.textMuted}
-            style={[styles.searchInput, { color: palette.textPrimary }]}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-          />
-          {query.length > 0 && (
-            <Pressable
-              onPress={() => setQuery('')}
-              accessibilityRole="button"
-              accessibilityLabel="Limpiar búsqueda"
-            >
-              <Ionicons name="close-circle" size={20} color={palette.textMuted} />
-            </Pressable>
-          )}
-        </View>
+          <View
+            style={[
+              styles.searchInputRow,
+              { backgroundColor: palette.surfaceMuted, borderColor: palette.borderStrong },
+            ]}
+          >
+            <Ionicons name="search-outline" size={20} color={palette.textMuted} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Buscar código (ej. 5A11) o diagnóstico..."
+              placeholderTextColor={palette.textMuted}
+              style={[styles.searchInput, { color: palette.textPrimary }]}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              accessibilityLabel="Buscar código o diagnóstico en CIE-11"
+            />
+            {query.length > 0 && (
+              <Pressable
+                onPress={() => setQuery('')}
+                style={styles.clearBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Limpiar búsqueda"
+              >
+                <Ionicons name="close-circle" size={22} color={palette.textMuted} />
+              </Pressable>
+            )}
+          </View>
 
-        {/* Sugerencias rápidas cuando el buscador está vacío */}
-        {query.trim().length === 0 && (
+          {/* Sugerencias rápidas cuando el buscador está vacío */}
+          {showVignette && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsRow}
+            >
+              {QUICK_SUGGESTIONS.map((term) => (
+                <Pressable
+                  key={term}
+                  onPress={() => setQuery(term)}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    {
+                      backgroundColor: pressed ? palette.primarySoft : palette.surfaceMuted,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Buscar ${term}`}
+                >
+                  <Text
+                    style={[styles.quickChipText, { color: palette.textPrimary }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
+                  >
+                    {term}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+
+          {/* Filtro por capítulo con forma geométrica + número */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsRow}
+            contentContainerStyle={styles.chapterFilterRow}
           >
-            {QUICK_SUGGESTIONS.map((term) => (
-              <Pressable
-                key={term}
-                onPress={() => setQuery(term)}
-                style={[
-                  styles.quickChip,
-                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
-                ]}
-              >
-                <Text style={[styles.quickChipText, { color: palette.textSecondary }]}>
-                  {term}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        )}
-
-        {/* Filtro rápido por capítulo */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chapterFilterRow}
-        >
-          <Pressable
-            onPress={() => setChapterFilter(null)}
-            style={[
-              styles.filterPill,
-              {
-                backgroundColor: chapterFilter === null ? palette.primary : palette.surface,
-                borderColor: chapterFilter === null ? palette.primary : palette.border,
-              },
-            ]}
-          >
-            <Text
-              style={{
-                color: chapterFilter === null ? palette.primaryOn : palette.textSecondary,
-                fontSize: 12,
-                fontWeight: '700',
-              }}
+            <Pressable
+              onPress={() => setChapterFilter(null)}
+              style={[
+                styles.filterPill,
+                {
+                  backgroundColor: chapterFilter === null ? palette.textPrimary : palette.surface,
+                  borderColor: chapterFilter === null ? palette.textPrimary : palette.border,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: chapterFilter === null }}
             >
-              Todos (28 cap.)
-            </Text>
-          </Pressable>
-
-          {chapters.map((ch) => {
-            const selected = chapterFilter === ch.number;
-            return (
-              <Pressable
-                key={ch.number}
-                onPress={() => setChapterFilter(selected ? null : ch.number)}
+              <Text
                 style={[
-                  styles.filterPill,
+                  styles.filterPillText,
                   {
-                    backgroundColor: selected ? palette.primary : palette.surface,
-                    borderColor: selected ? palette.primary : palette.border,
+                    color: chapterFilter === null ? palette.background : palette.textPrimary,
                   },
                 ]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
               >
-                <Text
-                  style={{
-                    color: selected ? palette.primaryOn : palette.textSecondary,
-                    fontSize: 12,
-                    fontWeight: '600',
-                  }}
+                Todos (28)
+              </Text>
+            </Pressable>
+
+            {chapters.map((ch) => {
+              const selected = chapterFilter === ch.number;
+              const { family, colors } = getChapterFamilyColors(ch.number, palette.mode);
+              return (
+                <Pressable
+                  key={ch.number}
+                  onPress={() => setChapterFilter(selected ? null : ch.number)}
+                  style={[
+                    styles.filterPill,
+                    {
+                      backgroundColor: selected ? colors.accent : palette.surface,
+                      borderColor: selected ? colors.accent : colors.border,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`Filtrar capítulo ${ch.number}, ${ch.shortTitle}, familia ${family.name}`}
                 >
-                  {ch.number} · {ch.shortTitle}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {/* Barra de estado de resultados */}
-      <View style={styles.statusBar}>
-        <Text style={[styles.resultCountText, { color: palette.textMuted }]}>
-          {results.length} {results.length === 1 ? 'resultado' : 'resultados'}
-          {usedWhoApi ? ' · Catálogo híbrido + OMS API' : ' · Catálogo local en español'}
-        </Text>
-        {isLoading && <ActivityIndicator size="small" color={palette.primary} />}
-      </View>
-
-      {apiWarning && (
-        <View style={[styles.warningStrip, { backgroundColor: palette.warningBg }]}>
-          <Text style={[styles.warningStripText, { color: palette.warningText }]}>
-            {apiWarning}
-          </Text>
-        </View>
-      )}
-
-      {/* Lista de diagnósticos y categorías */}
-      <FlatList
-        data={results}
-        keyExtractor={(item) => `${item.entity.source}-${item.entity.code}-${item.entity.id}`}
-        contentContainerStyle={styles.listContent}
-        keyboardShouldPersistTaps="handled"
-        ListEmptyComponent={
-          <View style={styles.emptyWrap}>
-            <Ionicons name="medkit-outline" size={40} color={palette.textMuted} />
-            <Text style={[styles.emptyTitle, { color: palette.textPrimary }]}>
-              Sin coincidencias para «{query}»
-            </Text>
-            <Text style={[styles.emptyDesc, { color: palette.textMuted }]}>
-              Pruebe con otro término clínico, sinónimo o active sus credenciales de la API oficial de la OMS en la pestaña OMS API para consultar el árbol completo.
-            </Text>
-          </View>
-        }
-        renderItem={({ item }) => {
-          const { entity, matchedField } = item;
-          const chapter = getChapterByNumber(entity.chapterNumber);
-          const saved = bookmarkCodes.includes(entity.code);
-
-          return (
-            <Pressable
-              onPress={() => onSelectEntity(entity)}
-              style={[
-                styles.card,
-                { backgroundColor: palette.surface, borderColor: palette.border },
-              ]}
-            >
-              <View style={styles.cardTop}>
-                <View style={styles.cardBadges}>
-                  <View
+                  <FamilyShapeMark
+                    shape={family.shape}
+                    color={selected ? colors.onAccent : colors.accent}
+                    size={12}
+                  />
+                  <Text
                     style={[
-                      styles.codeBadge,
+                      styles.filterPillText,
                       {
-                        backgroundColor:
-                          entity.level === 'block' ? palette.primarySoft : palette.codeBg,
+                        color: selected ? colors.onAccent : colors.accent,
                       },
                     ]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
                   >
-                    <Text
+                    {ch.number} · {ch.shortTitle}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {/* Barra de estado de resultados */}
+        <View style={styles.statusBar}>
+          <Text
+            style={[styles.resultCountText, { color: palette.textMuted }]}
+            maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+          >
+            {results.length} {results.length === 1 ? 'resultado' : 'resultados'}
+            {usedWhoApi ? ' · Catálogo híbrido + OMS API' : ' · Catálogo local en español'}
+          </Text>
+          {isLoading && <ActivityIndicator size="small" color={palette.primary} />}
+        </View>
+
+        {apiWarning && (
+          <View
+            style={[
+              styles.warningStrip,
+              { backgroundColor: palette.warningBg, borderColor: palette.warningBorder },
+            ]}
+          >
+            <Ionicons name="information-circle-outline" size={16} color={palette.warningText} />
+            <Text
+              style={[styles.warningStripText, { color: palette.warningText }]}
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+            >
+              {apiWarning}
+            </Text>
+          </View>
+        )}
+
+        {/* Lista de diagnósticos y categorías */}
+        <FlatList
+          data={results}
+          keyExtractor={(item) => `${item.entity.source}-${item.entity.code}-${item.entity.id}`}
+          contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            <View style={styles.emptyWrap}>
+              <EmptyStateArtwork palette={palette} variant="search" />
+              <Text
+                style={[styles.emptyTitle, { color: palette.textPrimary }]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+              >
+                Sin coincidencias para «{query}»
+              </Text>
+              <Text
+                style={[styles.emptyDesc, { color: palette.textSecondary }]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+              >
+                Pruebe con otro término clínico o sinónimo. También puede conectar sus credenciales de la API oficial de la OMS en Ajustes.
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setQuery('');
+                  setChapterFilter(null);
+                }}
+                style={[
+                  styles.resetBtn,
+                  { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Limpiar búsqueda y filtros"
+              >
+                <Text
+                  style={[styles.resetBtnText, { color: palette.primary }]}
+                  maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                >
+                  Limpiar búsqueda y filtros
+                </Text>
+              </Pressable>
+            </View>
+          }
+          renderItem={({ item }) => {
+            const { entity, matchedField } = item;
+            const chapter = getChapterByNumber(entity.chapterNumber);
+            const { family, colors } = getChapterFamilyColors(
+              entity.chapterNumber,
+              palette.mode
+            );
+            const saved = bookmarkCodes.includes(entity.code);
+
+            return (
+              <Pressable
+                onPress={() => onSelectEntity(entity)}
+                style={({ pressed }) => [
+                  styles.card,
+                  {
+                    backgroundColor: pressed ? palette.surfaceMuted : palette.surface,
+                    borderColor: palette.border,
+                    borderLeftColor: colors.accent,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`${entity.code}, ${entity.title}, capítulo ${entity.chapterNumber}, familia ${family.name}`}
+              >
+                <View style={styles.cardTop}>
+                  <View style={styles.cardBadges}>
+                    <FamilyShapeMark shape={family.shape} color={colors.accent} size={13} />
+                    <View
                       style={[
-                        styles.codeBadgeText,
+                        styles.codeBadge,
                         {
-                          color:
-                            entity.level === 'block' ? palette.primary : palette.codeText,
+                          backgroundColor: colors.soft,
+                          borderColor: colors.border,
                         },
                       ]}
                     >
-                      {entity.code}
+                      <Text
+                        style={[styles.codeBadgeText, { color: colors.accent }]}
+                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                      >
+                        {entity.code}
+                      </Text>
+                    </View>
+
+                    <Text
+                      style={[styles.chapterTag, { color: palette.textMuted }]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                    >
+                      Cap. {entity.chapterNumber} · {chapter?.shortTitle}
                     </Text>
                   </View>
 
-                  <Text style={[styles.chapterTag, { color: palette.textMuted }]} numberOfLines={1}>
-                    Cap. {entity.chapterNumber} · {chapter?.shortTitle}
-                  </Text>
+                  <Pressable
+                    onPress={() => onToggleBookmark(entity.code)}
+                    style={styles.bookmarkBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      saved
+                        ? `Quitar marcador de ${entity.code}`
+                        : `Guardar ${entity.code} en favoritos`
+                    }
+                  >
+                    <Ionicons
+                      name={saved ? 'bookmark' : 'bookmark-outline'}
+                      size={22}
+                      color={saved ? colors.accent : palette.textMuted}
+                    />
+                  </Pressable>
                 </View>
 
-                <Pressable
-                  onPress={() => onToggleBookmark(entity.code)}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={saved ? 'Quitar marcador' : 'Guardar diagnóstico'}
+                <Text
+                  style={[styles.cardTitle, { color: palette.textPrimary }]}
+                  maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                 >
-                  <Ionicons
-                    name={saved ? 'bookmark' : 'bookmark-outline'}
-                    size={20}
-                    color={saved ? palette.primary : palette.textMuted}
-                  />
-                </Pressable>
-              </View>
+                  {renderHighlightedTitle(entity.title, query, colors.soft)}
+                </Text>
 
-              <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>
-                {entity.title}
-              </Text>
+                <Text
+                  style={[styles.cardDefinition, { color: palette.textSecondary }]}
+                  numberOfLines={2}
+                  maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                >
+                  {entity.definition}
+                </Text>
 
-              <Text
-                style={[styles.cardDefinition, { color: palette.textSecondary }]}
-                numberOfLines={2}
-              >
-                {entity.definition}
-              </Text>
-
-              <View style={styles.cardFooter}>
-                {query.trim().length > 0 && (
+                <View style={styles.cardFooter}>
                   <View style={[styles.matchTag, { backgroundColor: palette.surfaceMuted }]}>
-                    <Text style={[styles.matchTagText, { color: palette.textSecondary }]}>
-                      {MATCH_FIELD_LABELS[matchedField]}
+                    <Text
+                      style={[styles.matchTagText, { color: palette.textSecondary }]}
+                      maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                    >
+                      {family.name}
                     </Text>
                   </View>
-                )}
-                {entity.postcoordinationAxes && entity.postcoordinationAxes.length > 0 && (
-                  <View style={[styles.matchTag, { backgroundColor: palette.primarySoft }]}>
-                    <Text style={[styles.matchTagText, { color: palette.primary }]}>
-                      Postcoordinable (&)
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </Pressable>
-          );
-        }}
-      />
+                  {query.trim().length > 0 && (
+                    <View style={[styles.matchTag, { backgroundColor: palette.surfaceMuted }]}>
+                      <Text
+                        style={[styles.matchTagText, { color: palette.textSecondary }]}
+                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                      >
+                        {MATCH_FIELD_LABELS[matchedField]}
+                      </Text>
+                    </View>
+                  )}
+                  {entity.postcoordinationAxes && entity.postcoordinationAxes.length > 0 && (
+                    <View
+                      style={[
+                        styles.matchTag,
+                        { backgroundColor: colors.soft, borderColor: colors.border, borderWidth: 1 },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.matchTagText, { color: colors.accent }]}
+                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                      >
+                        Postcoordinable (&)
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </Pressable>
+            );
+          }}
+        />
+      </View>
     </View>
   );
 };
@@ -322,151 +484,224 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    alignItems: 'center',
+  },
+  innerColumn: {
+    flex: 1,
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+  },
+  vignetteWrap: {
+    borderBottomWidth: 1,
   },
   searchBoxWrap: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 10,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.sm,
     borderBottomWidth: 1,
-    gap: 10,
+    gap: SPACING.sm,
   },
   searchInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    height: 46,
-    gap: 8,
+    borderRadius: RADII.lg,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    minHeight: 52,
+    gap: SPACING.sm,
   },
   searchInput: {
     flex: 1,
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
     fontSize: 15,
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
+  },
+  clearBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.pill,
   },
   chipsRow: {
-    gap: 8,
-    paddingRight: 8,
+    gap: SPACING.sm,
+    paddingRight: SPACING.sm,
   },
   quickChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.pill,
     borderWidth: 1,
+    justifyContent: 'center',
   },
   quickChipText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 13,
   },
   chapterFilterRow: {
-    gap: 8,
-    paddingRight: 8,
+    gap: SPACING.sm,
+    paddingRight: SPACING.sm,
   },
   filterPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.pill,
     borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  filterPillText: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 13,
   },
   statusBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
   },
   resultCountText: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
     fontSize: 12,
-    fontWeight: '600',
   },
   warningStrip: {
-    marginHorizontal: 16,
-    marginBottom: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
   },
   warningStripText: {
-    fontSize: 12,
-    fontWeight: '600',
+    flex: 1,
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 13,
+    lineHeight: 18,
   },
   listContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-    gap: 10,
+    paddingHorizontal: SPACING.lg,
+    paddingBottom: SPACING.xxl,
+    gap: SPACING.sm,
   },
   card: {
-    borderRadius: 14,
+    borderRadius: RADII.md,
     borderWidth: 1,
-    padding: 14,
-    gap: 6,
+    borderLeftWidth: 4,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    paddingTop: SPACING.xs,
+    paddingBottom: SPACING.md,
+    gap: SPACING.xs,
   },
   cardTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: SPACING.xs,
   },
   cardBadges: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
     flex: 1,
   },
   codeBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 7,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
   },
   codeBadgeText: {
+    fontFamily: FONT_KEYS.monoBold,
+    fontWeight: 'normal',
     fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   chapterTag: {
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
     fontSize: 12,
-    fontWeight: '600',
     flex: 1,
   },
+  bookmarkBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.md,
+  },
   cardTitle: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
     fontSize: 16,
-    fontWeight: '700',
     lineHeight: 22,
+    paddingRight: SPACING.md,
   },
   cardDefinition: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 14,
+    lineHeight: 20,
+    paddingRight: SPACING.md,
   },
   cardFooter: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 4,
+    gap: SPACING.xs,
+    marginTop: SPACING.xs,
+    paddingRight: SPACING.md,
   },
   matchTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADII.sm,
   },
   matchTagText: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 12,
   },
   emptyWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 48,
-    paddingHorizontal: 24,
-    gap: 10,
+    paddingVertical: SPACING.xxxl,
+    paddingHorizontal: SPACING.xl,
+    gap: SPACING.md,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 17,
     textAlign: 'center',
   },
   emptyDesc: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 14,
+    lineHeight: 20,
     textAlign: 'center',
+  },
+  resetBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.lg,
+    justifyContent: 'center',
+  },
+  resetBtnText: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 14,
   },
 });
