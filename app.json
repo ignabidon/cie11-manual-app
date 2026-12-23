@@ -1,15 +1,17 @@
 {
   "expo": {
-    "name": "cie11-manual-app",
+    "name": "Manual CIE-11",
     "slug": "cie11-manual-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ignabidon.cie11manual"
     },
     "android": {
+      "package": "com.ignabidon.cie11manual",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
