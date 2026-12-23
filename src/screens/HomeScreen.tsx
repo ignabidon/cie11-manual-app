@@ -11,28 +11,29 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSQLiteContext } from 'expo-sqlite';
 import { HomeHeroArtwork } from '../components/art/AtelierArtworks';
 import { FamilyShapeMark } from '../components/art/FamilyShapeMark';
-import { getByCodes } from '../services/catalog';
+import { CHAPTER_STYLES } from '../data/chapterStyles';
+import { getByCodes, getChapters } from '../services/catalog';
 import {
   AppPalette,
-  COLOR_FAMILIES,
   CONTENT_MAX_WIDTH,
-  FamilyId,
   FONT_KEYS,
   FONT_MULTIPLIERS,
   getChapterFamilyColors,
-  getFamilySlice,
   RADII,
   SPACING,
   TOUCH_TARGET_MIN,
 } from '../theme';
 import { EntitySummary, RecentConsultation } from '../types/icd11';
 
+const FEATURED_CHAPTERS = ['01', '05', '06', '11', '12', '13', '21', '22'];
+
 interface HomeScreenProps {
   palette: AppPalette;
   bookmarkCodes: string[];
   recentConsultations: RecentConsultation[];
   onGoToSearch: () => void;
-  onSelectFamily: (familyId: FamilyId) => void;
+  onSelectChapter: (chapter: EntitySummary) => void;
+  onGoToChapters: () => void;
   onOpenCode: (code: string) => void;
   onOpenAbout: () => void;
 }
@@ -42,7 +43,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   bookmarkCodes,
   recentConsultations,
   onGoToSearch,
-  onSelectFamily,
+  onSelectChapter,
+  onGoToChapters,
   onOpenCode,
   onOpenAbout,
 }) => {
@@ -51,6 +53,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const singleColumn = width < 340;
   const cardWidth = singleColumn ? '100%' : '48.5%';
   const [fallbackSaved, setFallbackSaved] = useState<EntitySummary[]>([]);
+  const [featuredChapters, setFeaturedChapters] = useState<EntitySummary[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    getChapters(db).then((all) => {
+      if (!active) return;
+      const byNum = new Map(all.map((ch) => [ch.chapter.toUpperCase(), ch]));
+      const ordered = FEATURED_CHAPTERS.map((num) => byNum.get(num)).filter(
+        (ch): ch is EntitySummary => Boolean(ch)
+      );
+      setFeaturedChapters(ordered);
+    });
+    return () => {
+      active = false;
+    };
+  }, [db]);
 
   useEffect(() => {
     if (recentConsultations.length > 0 || bookmarkCodes.length === 0) {
@@ -166,6 +184,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     item.chapterNumber,
                     palette.mode
                   );
+                  const shortTitle = CHAPTER_STYLES[item.chapterNumber]?.shortTitle ?? 'CIE-11';
                   return (
                     <Pressable
                       key={`${item.code}-${item.label}`}
@@ -178,7 +197,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         },
                       ]}
                       accessibilityRole="button"
-                      accessibilityLabel={`Abrir ${item.code}, ${item.title}, capítulo ${item.chapterNumber}, familia ${family.name}`}
+                      accessibilityLabel={`Abrir ${item.code}, ${item.title}, capítulo ${item.chapterNumber}, ${shortTitle}`}
                     >
                       <FamilyShapeMark shape={family.shape} color={colors.accent} size={14} />
                       <View
@@ -204,9 +223,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         </Text>
                         <Text
                           style={[styles.continueMeta, { color: palette.textMuted }]}
+                          numberOfLines={1}
                           maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                         >
-                          Cap. {item.chapterNumber} · {family.name} · {item.label}
+                          Cap. {item.chapterNumber} · {shortTitle} · {item.label}
                         </Text>
                       </View>
                       <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
@@ -217,61 +237,91 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </View>
           )}
 
-          {/* Bloque: 8 salas cromáticas */}
+          {/* Bloque: Acceso directo a capítulos más consultados */}
           <View style={styles.section}>
             <Text
               style={[styles.sectionKicker, { color: palette.textMuted }]}
               maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
             >
-              OCHO SALAS DEL MANUAL (28 CAPÍTULOS)
+              CAPÍTULOS MÁS CONSULTADOS
             </Text>
-            <View style={styles.familiesGrid}>
-              {COLOR_FAMILIES.map((family) => {
-                const colors = getFamilySlice(family, palette.mode);
+            <View style={styles.chaptersGrid}>
+              {featuredChapters.map((ch) => {
+                const { family, colors } = getChapterFamilyColors(ch.chapter, palette.mode);
+                const shortTitle = CHAPTER_STYLES[ch.chapter]?.shortTitle ?? ch.title;
                 return (
                   <Pressable
-                    key={family.id}
-                    onPress={() => onSelectFamily(family.id)}
+                    key={ch.id}
+                    onPress={() => onSelectChapter(ch)}
                     style={({ pressed }) => [
-                      styles.familyTile,
+                      styles.chapterTile,
                       {
                         width: cardWidth,
                         backgroundColor: pressed ? colors.soft : palette.surface,
-                        borderColor: colors.border,
+                        borderColor: palette.border,
+                        borderLeftColor: colors.accent,
                       },
                     ]}
                     accessibilityRole="button"
-                    accessibilityLabel={`Familia ${family.name}, ${family.domain}, capítulos ${family.chapters.join(', ')}`}
+                    accessibilityLabel={`Capítulo ${ch.chapter}, ${shortTitle}, códigos ${ch.codeRange ?? ''}`}
                   >
-                    <View style={styles.familyTileTop}>
-                      <View style={[styles.familyDotWrap, { backgroundColor: colors.soft }]}>
-                        <FamilyShapeMark shape={family.shape} color={colors.accent} size={14} />
-                      </View>
+                    <View
+                      style={[
+                        styles.chapterBadge,
+                        { backgroundColor: colors.soft, borderColor: colors.border },
+                      ]}
+                    >
+                      <FamilyShapeMark shape={family.shape} color={colors.accent} size={12} />
                       <Text
-                        style={[styles.familyTileName, { color: colors.accent }]}
+                        style={[styles.chapterBadgeText, { color: colors.accent }]}
                         numberOfLines={1}
                         maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
                       >
-                        {family.name}
+                        Cap. {ch.chapter}
                       </Text>
                     </View>
                     <Text
-                      style={[styles.familyTileDomain, { color: palette.textPrimary }]}
+                      style={[styles.chapterTileTitle, { color: palette.textPrimary }]}
                       numberOfLines={2}
                       maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
                     >
-                      {family.domain}
+                      {shortTitle}
                     </Text>
-                    <Text
-                      style={[styles.familyTileCaps, { color: palette.textMuted }]}
-                      maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-                    >
-                      Caps. {family.chapters.join(' · ')}
-                    </Text>
+                    {ch.codeRange ? (
+                      <Text
+                        style={[styles.chapterTileRange, { color: palette.textMuted }]}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                      >
+                        {ch.codeRange}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 );
               })}
             </View>
+
+            <Pressable
+              onPress={onGoToChapters}
+              style={({ pressed }) => [
+                styles.allChaptersBtn,
+                {
+                  backgroundColor: pressed ? palette.primarySoft : palette.surface,
+                  borderColor: palette.borderStrong,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Ver los 28 capítulos oficiales de 01 a X"
+            >
+              <Ionicons name="library-outline" size={19} color={palette.primary} />
+              <Text
+                style={[styles.allChaptersBtnText, { color: palette.primary }]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+              >
+                Ver los 28 capítulos (01–X)
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={palette.primary} />
+            </Pressable>
           </View>
 
           {/* Pie discreto con acceso a atribución y avisos */}
@@ -409,47 +459,62 @@ const styles = StyleSheet.create({
     fontWeight: 'normal',
     fontSize: 12,
   },
-  familiesGrid: {
+  chaptersGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     gap: SPACING.sm,
   },
-  familyTile: {
-    minHeight: 78,
+  chapterTile: {
+    minHeight: 88,
     borderRadius: RADII.md,
     borderWidth: 1,
+    borderLeftWidth: 4,
     padding: SPACING.md,
-    gap: SPACING.xs,
+    gap: SPACING.xs + 2,
   },
-  familyTileTop: {
+  chapterBadge: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  familyDotWrap: {
-    width: 26,
-    height: 26,
+    gap: SPACING.xs + 2,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 3,
     borderRadius: RADII.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderWidth: 1,
   },
-  familyTileName: {
-    fontFamily: FONT_KEYS.sansBold,
+  chapterBadgeText: {
+    fontFamily: FONT_KEYS.monoBold,
     fontWeight: 'normal',
-    fontSize: 13,
-    flex: 1,
+    fontSize: 12,
   },
-  familyTileDomain: {
+  chapterTileTitle: {
     fontFamily: FONT_KEYS.sansBold,
     fontWeight: 'normal',
     fontSize: 14,
     lineHeight: 18,
   },
-  familyTileCaps: {
+  chapterTileRange: {
     fontFamily: FONT_KEYS.mono,
     fontWeight: 'normal',
     fontSize: 12,
+  },
+  allChaptersBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.md,
+    marginTop: SPACING.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+  },
+  allChaptersBtnText: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 14,
+    flex: 1,
   },
   footerCard: {
     borderRadius: RADII.lg,

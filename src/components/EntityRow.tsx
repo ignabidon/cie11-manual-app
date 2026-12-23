@@ -65,7 +65,7 @@ export const EntityRow: React.FC<EntityRowProps> = ({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${label ? `${label}, ` : ''}${entity.title}, capítulo ${entity.chapter}, familia ${family.name}`}
+      accessibilityLabel={`${label ? `${label}, ` : ''}${entity.title}, capítulo ${entity.chapter}`}
       style={({ pressed }) => [
         styles.row,
         {

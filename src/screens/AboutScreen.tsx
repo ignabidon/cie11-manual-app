@@ -32,7 +32,7 @@ const SECTIONS = [
   },
   {
     title: 'Agregados de la app',
-    body: 'Los nombres cortos de los capítulos, las familias cromáticas, los nombres de los ejes de postcoordinación y la búsqueda por siglas son propios de esta app, no de la OMS.',
+    body: 'Los nombres cortos de los capítulos, los acentos de color por capítulo, los nombres de los ejes de postcoordinación y la búsqueda por siglas son propios de esta app, no de la OMS.',
   },
 ];
 
