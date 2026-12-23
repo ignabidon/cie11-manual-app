@@ -25,8 +25,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-
+      # El runner ubuntu-latest ya incluye el Android SDK (ANDROID_HOME).
       - run: npm ci
 
       - name: Generar proyecto Android nativo
