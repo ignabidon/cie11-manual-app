@@ -4,10 +4,10 @@ p = 'android/app/build.gradle'
 s = open(p, encoding='utf8').read()
 release = '''    signingConfigs {
         release {
-            storeFile file(CIE11_STORE_FILE)
-            storePassword CIE11_STORE_PASSWORD
-            keyAlias CIE11_KEY_ALIAS
-            keyPassword CIE11_KEY_PASSWORD
+            storeFile file(project.property('CIE11_STORE_FILE'))
+            storePassword project.property('CIE11_STORE_PASSWORD')
+            keyAlias project.property('CIE11_KEY_ALIAS')
+            keyPassword project.property('CIE11_KEY_PASSWORD')
         }
 '''
 assert '    signingConfigs {\n' in s, 'no se encontró signingConfigs'
