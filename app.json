@@ -28,6 +28,9 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "experiments": {
+      "baseUrl": "/cie11-manual-app"
+    },
     "plugins": [
       "expo-font"
     ]
