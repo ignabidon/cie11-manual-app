@@ -23,6 +23,8 @@ interface DiagnosisDetailModalProps {
   entity: ICD11Entity | null;
   isBookmarked: boolean;
   palette: AppPalette;
+  /** Aviso cuando no se pudo abrir un código enlazado */
+  notice?: string | null;
   onClose: () => void;
   onToggleBookmark: (code: string) => void;
   onNavigateToCode: (code: string) => void;
@@ -40,6 +42,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
   entity,
   isBookmarked,
   palette,
+  notice,
   onClose,
   onToggleBookmark,
   onNavigateToCode,
@@ -69,6 +72,8 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
 
   if (!entity) return null;
 
+  const isOfficial = entity.source === 'who-api';
+
   const finalCode = formatClusterCode({
     stemCode: entity.code,
     stemTitle: entity.title,
@@ -89,7 +94,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
   };
 
   const handleShareOrCopy = async () => {
-    const summary = `${finalCode} — ${entity.title}\nCapítulo ${entity.chapterNumber}: ${chapter?.title ?? ''}\nDefinición CIE-11: ${entity.definition}`;
+    const summary = `${finalCode} — ${entity.title}\nCapítulo ${entity.chapterNumber}: ${chapter?.title ?? ''}\n${isOfficial ? 'Definición de la OMS' : 'Resumen no oficial, sin validar'}: ${entity.definition}`;
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(`${finalCode} - ${entity.title}`);
       setCopiedNotice(true);
@@ -162,6 +167,18 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
           </View>
         </View>
 
+        {notice ? (
+          <Text
+            accessibilityRole="alert"
+            style={[
+              styles.noticeBanner,
+              { backgroundColor: palette.warningBg, color: palette.warningText },
+            ]}
+          >
+            {notice}
+          </Text>
+        ) : null}
+
         <ScrollView contentContainerStyle={styles.scrollContent}>
           {/* Cabecera del código y título */}
           <View
@@ -221,7 +238,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
             ]}
           >
             <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
-              Definición clínica oficial
+              {isOfficial ? 'Definición de la OMS' : 'Resumen (no oficial)'}
             </Text>
             <Text style={[styles.bodyText, { color: palette.textSecondary }]}>
               {entity.definition}
@@ -239,7 +256,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               <View style={styles.noteHeader}>
                 <Ionicons name="information-circle" size={18} color={palette.warningText} />
                 <Text style={[styles.noteTitle, { color: palette.warningText }]}>
-                  Nota de codificación OMS
+                  {isOfficial ? 'Nota de codificación de la OMS' : 'Nota de codificación (no oficial)'}
                 </Text>
               </View>
               <Text style={[styles.noteBody, { color: palette.warningText }]}>
@@ -378,18 +395,23 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               {entity.exclusions.map((exc, idx) => (
                 <Pressable
                   key={`${exc.targetCode}-${idx}`}
-                  onPress={() => onNavigateToCode(exc.targetCode)}
+                  disabled={!exc.targetCode}
+                  onPress={() => exc.targetCode && onNavigateToCode(exc.targetCode)}
                   style={[styles.exclusionRow, { backgroundColor: palette.dangerBg }]}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.exclusionLabel, { color: palette.dangerText }]}>
                       {exc.label}
                     </Text>
-                    <Text style={[styles.exclusionTarget, { color: palette.dangerText }]}>
-                      Ir al código {exc.targetCode}
-                    </Text>
+                    {exc.targetCode ? (
+                      <Text style={[styles.exclusionTarget, { color: palette.dangerText }]}>
+                        Ir al código {exc.targetCode}
+                      </Text>
+                    ) : null}
                   </View>
-                  <Ionicons name="open-outline" size={18} color={palette.dangerText} />
+                  {exc.targetCode ? (
+                    <Ionicons name="open-outline" size={18} color={palette.dangerText} />
+                  ) : null}
                 </Pressable>
               ))}
             </View>
@@ -424,7 +446,9 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
           {/* Metadatos OMS Foundation */}
           <View style={styles.footerMeta}>
             <Text style={[styles.footerMetaText, { color: palette.textMuted }]}>
-              URI Fundación OMS: {entity.foundationUri}
+              {isOfficial
+                ? `Fuente: CIE-11, Organización Mundial de la Salud (CC BY-ND 3.0 IGO). ${entity.foundationUri}`
+                : 'Entrada de muestra redactada para el prototipo; no es contenido oficial de la OMS.'}
             </Text>
           </View>
         </ScrollView>
@@ -462,6 +486,12 @@ const styles = StyleSheet.create({
   iconBtn: {
     padding: 8,
     borderRadius: 10,
+  },
+  noticeBanner: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    fontSize: 13,
+    fontWeight: '600',
   },
   scrollContent: {
     padding: 16,

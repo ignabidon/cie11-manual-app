@@ -48,7 +48,8 @@ export interface ICD11Entity {
   /** Exclusiones con referencia cruzada a otros códigos CIE-11 */
   exclusions: Array<{
     label: string;
-    targetCode: string;
+    /** Ausente cuando la fuente no informa un código al que navegar */
+    targetCode?: string;
   }>;
   /** Sinónimos y términos del índice de búsqueda clínica */
   synonyms: string[];

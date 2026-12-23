@@ -37,6 +37,7 @@ function MainAppContent() {
   const [themeOverride, setThemeOverride] = useState<'light' | 'dark' | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('search');
   const [selectedEntity, setSelectedEntity] = useState<ICD11Entity | null>(null);
+  const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
   const [bookmarkCodes, setBookmarkCodes] = useState<string[]>([]);
   const [recentList, setRecentList] = useState<RecentConsultation[]>([]);
   const [apiConfig, setApiConfig] = useState<WHOApiCredentials>(DEFAULT_WHO_CONFIG);
@@ -61,6 +62,7 @@ function MainAppContent() {
   }, []);
 
   const handleOpenEntity = async (entity: ICD11Entity) => {
+    setNavigationNotice(null);
     setSelectedEntity(entity);
     const updatedRecent = await recordRecentConsultation({
       code: entity.code,
@@ -87,9 +89,18 @@ function MainAppContent() {
   };
 
   const handleNavigateToCode = async (code: string) => {
-    const target = await getEntityByCode(code, apiConfig);
+    setNavigationNotice(null);
+    let target: ICD11Entity | undefined;
+    try {
+      target = await getEntityByCode(code, apiConfig);
+    } catch {
+      setNavigationNotice(`No se pudo consultar ${code}. Revise la conexión e intente de nuevo.`);
+      return;
+    }
     if (target) {
       await handleOpenEntity(target);
+    } else {
+      setNavigationNotice(`El código ${code} todavía no está disponible en la app.`);
     }
   };
 
@@ -159,6 +170,21 @@ function MainAppContent() {
           />
         </Pressable>
       </View>
+
+      <View style={[styles.sampleNotice, { backgroundColor: palette.warningBg }]}>
+        <Text style={[styles.sampleNoticeText, { color: palette.warningText }]}>
+          Prototipo con una muestra de códigos sin validar. No usar para codificar ni para decisiones clínicas.
+        </Text>
+      </View>
+
+      {navigationNotice && !selectedEntity && (
+        <Text
+          accessibilityRole="alert"
+          style={[styles.navigationNotice, { color: palette.textPrimary }]}
+        >
+          {navigationNotice}
+        </Text>
+      )}
 
       {/* Contenido de la pestaña activa */}
       <View style={[styles.mainBody, { backgroundColor: palette.background }]}>
@@ -239,7 +265,11 @@ function MainAppContent() {
         entity={selectedEntity}
         isBookmarked={selectedEntity ? bookmarkCodes.includes(selectedEntity.code) : false}
         palette={palette}
-        onClose={() => setSelectedEntity(null)}
+        notice={navigationNotice}
+        onClose={() => {
+          setSelectedEntity(null);
+          setNavigationNotice(null);
+        }}
         onToggleBookmark={handleToggleBookmark}
         onNavigateToCode={handleNavigateToCode}
       />
@@ -298,6 +328,19 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sampleNotice: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  sampleNoticeText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  navigationNotice: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    fontSize: 13,
   },
   mainBody: {
     flex: 1,

@@ -177,7 +177,7 @@ export async function searchWhoIcd11Mms(
     .map((item) => {
       const code = item.theCode || 'S/C';
       const chapterNumber = item.chapter
-        ? item.chapter.padStart(2, '0')
+        ? /^\d$/.test(item.chapter) ? `0${item.chapter}` : item.chapter
         : inferChapterFromCode(code);
       const matchedTerms = (item.matchingPVs ?? [])
         .map((pv) => stripWhoHtmlTags(pv.label))
@@ -196,7 +196,6 @@ export async function searchWhoIcd11Mms(
         inclusions: matchedTerms,
         exclusions: [],
         synonyms: matchedTerms,
-        postcoordinationAxes: ['severity', 'diagnosisTiming'],
         foundationUri: item.id,
         source: 'who-api',
       };
@@ -244,14 +243,12 @@ export async function fetchWhoEntityDetails(
     exclusions: (detail.exclusion ?? [])
       .map((exc) => ({
         label: exc.label?.['@value'] || 'Exclusión CIE-11',
-        targetCode: 'Ver referencia OMS',
       })),
     synonyms: (detail.indexTerm ?? [])
       .map((term) => term.label?.['@value'] || '')
       .filter(Boolean)
       .slice(0, 12),
     codingNote: detail.codingNote?.['@value'],
-    postcoordinationAxes: ['severity', 'laterality', 'temporality', 'diagnosisTiming'],
     foundationUri: detail.source || detail['@id'],
     source: 'who-api',
   };

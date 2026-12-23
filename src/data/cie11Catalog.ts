@@ -1,9 +1,8 @@
 import { ICD11Entity } from '../types/icd11';
 
 /**
- * Catálogo local offline en español del CIE-11 (OMS MMS).
- * Incluye bloques jerárquicos, categorías diagnósticas, subcategorías y códigos de extensión
- * en los 28 capítulos oficiales, permitiendo consulta inmediata sin conexión y validación clínica.
+ * Muestra local de la CIE-11 en español, redactada a mano: NO es contenido oficial de la OMS
+ * ni está validada para uso clínico. Se reemplazará por la importación del MMS oficial.
  */
 export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
   // CAPÍTULO 01 — Infecciosas o parasitarias
@@ -82,8 +81,8 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     source: 'local',
   },
   {
-    id: '1E32',
-    code: '1E32',
+    id: '1E30',
+    code: '1E30',
     chapterNumber: '01',
     level: 'category',
     title: 'Influenza debida a virus de la influenza estacional identificado',
@@ -92,7 +91,7 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     exclusions: [{ label: 'COVID-19', targetCode: 'RA01' }],
     synonyms: ['gripe', 'influenza A', 'influenza B'],
     postcoordinationAxes: ['severity', 'diagnosisTiming'],
-    foundationUri: 'http://id.who.int/icd/entity/1904876434',
+    foundationUri: 'http://id.who.int/icd/entity/753780243',
     source: 'local',
   },
 
@@ -113,18 +112,18 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     source: 'local',
   },
   {
-    id: '2C60',
-    code: '2C60',
+    id: '2C6Z',
+    code: '2C6Z',
     chapterNumber: '02',
     level: 'category',
-    title: 'Carcinoma de la mama, tipo no especificado',
+    title: 'Neoplasias malignas de la mama, sin especificación',
     definition: 'Neoplasia maligna epitelial infiltrante de la glándula mamaria cuando el subtipo histológico específico no se encuentra consignado.',
     inclusions: ['Cáncer de mama invasor SAI', 'Neoplasia maligna mamaria'],
     exclusions: [],
     synonyms: ['cáncer mamario', 'carcinoma mamario', 'tumor maligno de mama'],
     codingNote: 'Añada lateralidad obligatoria mediante código de extensión (XK8G izquierdo, XK9K derecho, XK9J bilateral).',
     postcoordinationAxes: ['laterality', 'severity', 'diagnosisTiming'],
-    foundationUri: 'http://id.who.int/icd/entity/1004207705',
+    foundationUri: 'http://id.who.int/icd/entity/1047754165',
     source: 'local',
   },
 
@@ -449,10 +448,10 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
 
   // CAPÍTULO 09 — Sistema visual
   {
-    id: '9B10',
-    code: '9B10',
+    id: '9B10.0',
+    code: '9B10.0',
     chapterNumber: '09',
-    level: 'category',
+    level: 'subcategory',
     title: 'Catarata relacionada con la edad',
     definition: 'Opacificación progresiva del cristalino ocular asociada al envejecimiento que disminuye la agudeza visual, la sensibilidad al contraste y produce deslumbramiento.',
     inclusions: ['Catarata senil nuclear, cortical o subcapsular posterior'],
@@ -460,7 +459,7 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     synonyms: ['catarata senil', 'opacidad del cristalino'],
     codingNote: 'Indique ojo afectado mediante extensión de lateralidad (XK8G, XK9K o XK9J).',
     postcoordinationAxes: ['laterality', 'severity'],
-    foundationUri: 'http://id.who.int/icd/entity/1442995018',
+    foundationUri: 'http://id.who.int/icd/entity/1412073350',
     source: 'local',
   },
 
@@ -470,13 +469,13 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     code: 'AA80',
     chapterNumber: '10',
     level: 'category',
-    title: 'Otitis media aguda no supurativa',
+    title: 'Otitis media aguda serosa o mucoide',
     definition: 'Inflamación aguda de la mucosa del oído medio con derrame seroso o mucoide retrotimpánico sin perforación ni otorrea purulenta.',
     inclusions: ['Otitis media serosa aguda', 'Otitis media secretora aguda'],
     exclusions: [],
     synonyms: ['OMA serosa', 'infección de oído medio'],
     postcoordinationAxes: ['laterality', 'severity'],
-    foundationUri: 'http://id.who.int/icd/entity/453264587',
+    foundationUri: 'http://id.who.int/icd/entity/223283162',
     source: 'local',
   },
 
@@ -766,22 +765,6 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     source: 'local',
   },
 
-  // CAPÍTULO 20 — Anomalías del desarrollo
-  {
-    id: 'LA80',
-    code: 'LA80',
-    chapterNumber: '20',
-    level: 'category',
-    title: 'Anomalías congénitas de los tabiques cardíacos',
-    definition: 'Defectos estructurales prenatales en la septación auricular, ventricular o auriculoventricular del corazón.',
-    inclusions: ['Comunicación interventricular (CIV)', 'Comunicación interauricular (CIA)'],
-    exclusions: [],
-    synonyms: ['cardiopatía congénita septal', 'CIV', 'CIA'],
-    postcoordinationAxes: ['severity'],
-    foundationUri: 'http://id.who.int/icd/entity/1603033997',
-    source: 'local',
-  },
-
   // CAPÍTULO 21 — Síntomas, signos o hallazgos clínicos
   {
     id: 'MG30',
@@ -871,7 +854,7 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     title: 'COVID-19',
     definition: 'Enfermedad infecciosa respiratoria y sistémica causada por el coronavirus SARS-CoV-2, confirmada por pruebas virológicas (RA01.0) o diagnosticada clínica/epidemiológicamente (RA01.1).',
     inclusions: ['COVID-19, virus identificado (RA01.0)', 'COVID-19, virus no identificado (RA01.1)'],
-    exclusions: [{ label: 'Influenza estacional', targetCode: '1E32' }],
+    exclusions: [{ label: 'Influenza estacional', targetCode: '1E30' }],
     synonyms: ['SARS-CoV-2', 'infección por coronavirus 2019'],
     codingNote: 'Para secuelas persistentes postinfección utilice RA02 (Afección posterior a la COVID-19).',
     postcoordinationAxes: ['severity', 'diagnosisTiming'],
@@ -890,22 +873,6 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     synonyms: ['long COVID', 'COVID persistente', 'secuelas post-COVID'],
     postcoordinationAxes: ['severity'],
     foundationUri: 'http://id.who.int/icd/entity/2024855916',
-    source: 'local',
-  },
-
-  // CAPÍTULO 26 — Medicina tradicional
-  {
-    id: 'SA00',
-    code: 'SA00',
-    chapterNumber: '26',
-    level: 'category',
-    title: 'Trastorno de los pulmones (Módulo I de Medicina Tradicional)',
-    definition: 'Categoría suplementaria del Módulo I de medicina tradicional caracterizada por disfunción en la difusión y descenso del qi pulmonar, registrada únicamente de forma complementaria.',
-    inclusions: ['Trastorno del sistema pulmonar en medicina tradicional'],
-    exclusions: [{ label: 'Neumonía', targetCode: 'CA40' }],
-    synonyms: ['medicina tradicional módulo 1', 'TM1 pulmonar'],
-    codingNote: 'La OMS recomienda usar los códigos del Capítulo 26 siempre acompañados de un diagnóstico de los capítulos 01 a 25.',
-    foundationUri: 'http://id.who.int/icd/entity/1125166088',
     source: 'local',
   },
 
@@ -950,7 +917,7 @@ export const CIE11_LOCAL_ENTITIES: ICD11Entity[] = [
     inclusions: ['Ambos lados', 'Izquierdo y derecho'],
     exclusions: [],
     synonyms: ['ambos ojos', 'ambas caderas', 'bilateralidad'],
-    codingNote: 'Úsese únicamente en postcoordinación con "&" (ej. 9B10&XK9J para catarata bilateral).',
+    codingNote: 'Úsese únicamente en postcoordinación con "&" (ej. 9B10.0&XK9J para catarata bilateral).',
     foundationUri: 'http://id.who.int/icd/entity/627678743',
     source: 'local',
   },

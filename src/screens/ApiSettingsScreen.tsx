@@ -101,7 +101,7 @@ export const ApiSettingsScreen: React.FC<ApiSettingsScreenProps> = ({
                 : 'Catálogo offline activo (API OMS opcional)'}
             </Text>
             <Text style={[styles.cardDesc, { color: palette.textSecondary }]}>
-              Los 28 capítulos oficiales, diagnósticos base y postcoordinación funcionan sin internet. Al añadir sus credenciales gratuitas de la OMS se habilita la consulta de las +17.000 categorías diagnósticas completas.
+              Sin internet solo está disponible una muestra de códigos sin validar. Al añadir sus credenciales gratuitas de la OMS se habilita la consulta de las +17.000 categorías diagnósticas completas.
             </Text>
           </View>
         </View>

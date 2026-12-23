@@ -56,7 +56,8 @@ export async function getEntityByCode(
 
   if (config && isWhoApiConfigured(config)) {
     const apiMatches = await searchWhoIcd11Mms(normalizedCode, config);
-    const exact = apiMatches.find((m) => m.code.toUpperCase() === normalizedCode) ?? apiMatches[0];
+    // Nunca sustituir por otro resultado: abriría un diagnóstico distinto al solicitado.
+    const exact = apiMatches.find((m) => m.code.toUpperCase() === normalizedCode);
     if (exact) {
       const full = (await fetchWhoEntityDetails(exact.id, config)) ?? exact;
       await cacheWhoEntity(full);
