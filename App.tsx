@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -9,87 +9,104 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { DiagnosisDetailModal } from './src/components/DiagnosisDetailModal';
-import { ApiSettingsScreen } from './src/screens/ApiSettingsScreen';
-import { BookmarksScreen } from './src/screens/BookmarksScreen';
-import { ChaptersScreen } from './src/screens/ChaptersScreen';
-import { SearchScreen } from './src/screens/SearchScreen';
-import { getEntityByCode } from './src/services/hybridRepository';
-import { fetchWhoEntityDetails, isWhoApiConfigured } from './src/services/whoIcd11Api';
+import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
+import { useFonts } from 'expo-font';
 import {
-  cacheWhoEntity,
-  DEFAULT_WHO_CONFIG,
+  AtkinsonHyperlegible_400Regular,
+  AtkinsonHyperlegible_700Bold,
+} from '@expo-google-fonts/atkinson-hyperlegible';
+import {
+  IBMPlexMono_500Medium,
+  IBMPlexMono_600SemiBold,
+} from '@expo-google-fonts/ibm-plex-mono';
+import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces';
+import { BrandMark, SplashArtwork } from './src/components/art/AtelierArtworks';
+import { DiagnosisDetailModal } from './src/components/DiagnosisDetailModal';
+import { AboutScreen } from './src/screens/AboutScreen';
+import { BookmarksScreen } from './src/screens/BookmarksScreen';
+import { ExploreScreen } from './src/screens/ExploreScreen';
+import { HomeScreen } from './src/screens/HomeScreen';
+import { SearchScreen } from './src/screens/SearchScreen';
+import { DATABASE_NAME, getByCodes, getEntity } from './src/services/catalog';
+import {
   loadBookmarkCodes,
-  loadCachedWhoEntities,
   loadRecentConsultations,
-  loadWhoApiConfig,
   recordRecentConsultation,
+  removeLegacyApiData,
   saveBookmarkCodes,
-  saveWhoApiConfig,
 } from './src/storage/localStore';
-import { DARK_PALETTE, LIGHT_PALETTE } from './src/theme/colors';
-import { ICD11Entity, RecentConsultation, WHOApiCredentials } from './src/types/icd11';
+import {
+  AppPalette,
+  FamilyId,
+  FONT_KEYS,
+  FONT_MULTIPLIERS,
+  getPalette,
+  RADII,
+  SPACING,
+  ThemeMode,
+  TOUCH_TARGET_MIN,
+} from './src/theme';
+import { Entity, RecentConsultation } from './src/types/icd11';
 
-type TabKey = 'search' | 'chapters' | 'bookmarks' | 'api';
+type TabKey = 'home' | 'search' | 'chapters' | 'bookmarks';
 
-function MainAppContent() {
-  const systemScheme = useColorScheme();
-  const [themeOverride, setThemeOverride] = useState<'light' | 'dark' | null>(null);
-  const [activeTab, setActiveTab] = useState<TabKey>('search');
-  const [selectedEntity, setSelectedEntity] = useState<ICD11Entity | null>(null);
+const DATABASE_ASSET = { assetId: require('./assets/cie11-mms-es.db') };
+
+interface MainAppContentProps {
+  effectiveScheme: ThemeMode;
+  palette: AppPalette;
+  onToggleTheme: () => void;
+}
+
+function MainAppContent({
+  effectiveScheme,
+  palette,
+  onToggleTheme,
+}: MainAppContentProps) {
+  const db = useSQLiteContext();
+  const [activeTab, setActiveTab] = useState<TabKey>('home');
+  const [previousTab, setPreviousTab] = useState<TabKey>('home');
+  const [showAbout, setShowAbout] = useState(false);
+  const [chapterFamilyJump, setChapterFamilyJump] = useState<FamilyId | null>(null);
+  const [selectedEntity, setSelectedEntity] = useState<Entity | null>(null);
+  const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
   const [bookmarkCodes, setBookmarkCodes] = useState<string[]>([]);
   const [recentList, setRecentList] = useState<RecentConsultation[]>([]);
-  const [apiConfig, setApiConfig] = useState<WHOApiCredentials>(DEFAULT_WHO_CONFIG);
-  const [cachedEntities, setCachedEntities] = useState<Record<string, ICD11Entity>>({});
-
-  const effectiveScheme = themeOverride ?? (systemScheme === 'dark' ? 'dark' : 'light');
-  const palette = effectiveScheme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
 
   useEffect(() => {
     (async () => {
-      const [savedBookmarks, savedRecent, savedConfig, savedCache] = await Promise.all([
+      const [savedBookmarks, savedRecent] = await Promise.all([
         loadBookmarkCodes(),
         loadRecentConsultations(),
-        loadWhoApiConfig(),
-        loadCachedWhoEntities(),
+        removeLegacyApiData(),
       ]);
       setBookmarkCodes(savedBookmarks);
       setRecentList(savedRecent);
-      setApiConfig(savedConfig);
-      setCachedEntities(savedCache);
     })();
   }, []);
 
-  const handleOpenEntity = async (entity: ICD11Entity) => {
+  const handleOpenEntity = async (id: number) => {
+    setNavigationNotice(null);
+    const entity = await getEntity(db, id);
+    if (!entity) return;
     setSelectedEntity(entity);
-    const updatedRecent = await recordRecentConsultation({
-      code: entity.code,
-      title: entity.title,
-      chapterNumber: entity.chapterNumber,
-    });
-    setRecentList(updatedRecent);
-
-    // Si proviene de búsqueda resumida OMS API, hidrata detalles completos en segundo plano
-    if (entity.source === 'who-api' && isWhoApiConfigured(apiConfig)) {
-      try {
-        const detailed = await fetchWhoEntityDetails(entity.id, apiConfig);
-        if (detailed) {
-          await cacheWhoEntity(detailed);
-          setCachedEntities((prev) => ({ ...prev, [detailed.code.toUpperCase()]: detailed }));
-          setSelectedEntity((current) =>
-            current && current.code === entity.code ? detailed : current
-          );
-        }
-      } catch {
-        // Mantiene la entidad resumida si no hay conectividad momentánea
-      }
+    if (entity.kind === 'category' && entity.code) {
+      setRecentList(
+        await recordRecentConsultation({
+          code: entity.code,
+          title: entity.title,
+          chapterNumber: entity.chapter,
+        })
+      );
     }
   };
 
-  const handleNavigateToCode = async (code: string) => {
-    const target = await getEntityByCode(code, apiConfig);
-    if (target) {
-      await handleOpenEntity(target);
+  const handleOpenCode = async (code: string) => {
+    const [match] = await getByCodes(db, [code]);
+    if (match) {
+      await handleOpenEntity(match.id);
+    } else {
+      setNavigationNotice(`El código ${code} no existe en la versión 2026-01 de la CIE-11.`);
     }
   };
 
@@ -102,9 +119,21 @@ function MainAppContent() {
     await saveBookmarkCodes(next);
   };
 
-  const handleSaveApiConfig = async (nextConfig: WHOApiCredentials) => {
-    setApiConfig(nextConfig);
-    await saveWhoApiConfig(nextConfig);
+  const handleSelectTab = (tab: TabKey) => {
+    setShowAbout(false);
+    setNavigationNotice(null);
+    setActiveTab(tab);
+  };
+
+  const handleOpenAbout = () => {
+    setPreviousTab(activeTab);
+    setShowAbout(true);
+  };
+
+  const handleJumpToFamily = (familyId: FamilyId) => {
+    setChapterFamilyJump(familyId);
+    setShowAbout(false);
+    setActiveTab('chapters');
   };
 
   const tabs: Array<{
@@ -113,87 +142,163 @@ function MainAppContent() {
     icon: keyof typeof Ionicons.glyphMap;
     activeIcon: keyof typeof Ionicons.glyphMap;
   }> = [
+    { key: 'home', label: 'Inicio', icon: 'home-outline', activeIcon: 'home' },
     { key: 'search', label: 'Buscar', icon: 'search-outline', activeIcon: 'search' },
     { key: 'chapters', label: 'Capítulos', icon: 'library-outline', activeIcon: 'library' },
     { key: 'bookmarks', label: 'Guardados', icon: 'bookmark-outline', activeIcon: 'bookmark' },
-    { key: 'api', label: 'OMS API', icon: 'options-outline', activeIcon: 'options' },
   ];
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.surface }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: palette.surface }]}
+      edges={['top', 'left', 'right']}
+    >
       <StatusBar style={effectiveScheme === 'dark' ? 'light' : 'dark'} />
 
-      {/* Encabezado clínico compacto */}
+      {/* Barra superior serena (controles >= 48x48 dp) */}
       <View
         style={[
           styles.topBar,
           { backgroundColor: palette.surface, borderBottomColor: palette.border },
         ]}
       >
-        <View style={styles.brandRow}>
-          <View style={[styles.logoMark, { backgroundColor: palette.primary }]}>
-            <Text style={[styles.logoMarkText, { color: palette.primaryOn }]}>11</Text>
-          </View>
-          <View>
-            <Text style={[styles.appTitle, { color: palette.textPrimary }]}>
+        <Pressable
+          onPress={() => handleSelectTab('home')}
+          style={styles.brandRow}
+          accessibilityRole="button"
+          accessibilityLabel="Ir al inicio de Manual CIE-11"
+        >
+          <BrandMark palette={palette} size={34} />
+          <View style={styles.brandTextWrap}>
+            <Text
+              style={[styles.appTitle, { color: palette.textPrimary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
+            >
               Manual CIE-11
             </Text>
-            <Text style={[styles.appSubtitle, { color: palette.textMuted }]}>
-              Clasificación Internacional de Enfermedades · OMS
+            <Text
+              style={[styles.appSubtitle, { color: palette.textMuted }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
+            >
+              2026-01 · Sin conexión
             </Text>
           </View>
-        </View>
-
-        <Pressable
-          onPress={() =>
-            setThemeOverride(effectiveScheme === 'dark' ? 'light' : 'dark')
-          }
-          style={[styles.themeBtn, { backgroundColor: palette.surfaceMuted }]}
-          accessibilityRole="button"
-          accessibilityLabel="Cambiar tema claro u oscuro"
-        >
-          <Ionicons
-            name={effectiveScheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
-            size={19}
-            color={palette.textPrimary}
-          />
         </Pressable>
+
+        <View style={styles.topActions}>
+          <Pressable
+            onPress={onToggleTheme}
+            style={({ pressed }) => [
+              styles.headerIconBtn,
+              { backgroundColor: pressed ? palette.surfaceMuted : 'transparent' },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={
+              effectiveScheme === 'dark'
+                ? 'Cambiar a modo claro'
+                : 'Cambiar a modo oscuro'
+            }
+          >
+            <Ionicons
+              name={effectiveScheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
+              size={21}
+              color={palette.textPrimary}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={() => (showAbout ? setShowAbout(false) : handleOpenAbout())}
+            style={({ pressed }) => [
+              styles.headerIconBtn,
+              {
+                backgroundColor:
+                  showAbout || pressed ? palette.primarySoft : 'transparent',
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Acerca de, fuente CIE-11 y licencia"
+          >
+            <Ionicons
+              name={showAbout ? 'information-circle' : 'information-circle-outline'}
+              size={22}
+              color={showAbout ? palette.primary : palette.textPrimary}
+            />
+          </Pressable>
+        </View>
       </View>
+
+      {navigationNotice && !selectedEntity && (
+        <View
+          style={[
+            styles.noticeStrip,
+            { backgroundColor: palette.warningBg, borderBottomColor: palette.warningBorder },
+          ]}
+        >
+          <Text
+            accessibilityRole="alert"
+            style={[styles.navigationNotice, { color: palette.warningText }]}
+            maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+          >
+            {navigationNotice}
+          </Text>
+        </View>
+      )}
 
       {/* Contenido de la pestaña activa */}
       <View style={[styles.mainBody, { backgroundColor: palette.background }]}>
-        {activeTab === 'search' && (
-          <SearchScreen
+        {showAbout ? (
+          <AboutScreen
             palette={palette}
-            apiConfig={apiConfig}
-            bookmarkCodes={bookmarkCodes}
-            onSelectEntity={handleOpenEntity}
-            onToggleBookmark={handleToggleBookmark}
+            onBack={() => {
+              setShowAbout(false);
+              setActiveTab(previousTab);
+            }}
           />
-        )}
-        {activeTab === 'chapters' && (
-          <ChaptersScreen palette={palette} onSelectEntity={handleOpenEntity} />
-        )}
-        {activeTab === 'bookmarks' && (
-          <BookmarksScreen
-            palette={palette}
-            bookmarkCodes={bookmarkCodes}
-            recentConsultations={recentList}
-            cachedEntities={cachedEntities}
-            onOpenCode={handleNavigateToCode}
-            onToggleBookmark={handleToggleBookmark}
-          />
-        )}
-        {activeTab === 'api' && (
-          <ApiSettingsScreen
-            palette={palette}
-            config={apiConfig}
-            onSaveConfig={handleSaveApiConfig}
-          />
+        ) : (
+          <>
+            {activeTab === 'home' && (
+              <HomeScreen
+                palette={palette}
+                bookmarkCodes={bookmarkCodes}
+                recentConsultations={recentList}
+                onGoToSearch={() => handleSelectTab('search')}
+                onSelectFamily={handleJumpToFamily}
+                onOpenCode={handleOpenCode}
+                onOpenAbout={handleOpenAbout}
+              />
+            )}
+            {activeTab === 'search' && (
+              <SearchScreen
+                palette={palette}
+                bookmarkCodes={bookmarkCodes}
+                onOpenEntity={handleOpenEntity}
+                onToggleBookmark={handleToggleBookmark}
+              />
+            )}
+            {activeTab === 'chapters' && (
+              <ExploreScreen
+                palette={palette}
+                initialFamilyFilter={chapterFamilyJump}
+                onClearInitialFamilyFilter={() => setChapterFamilyJump(null)}
+                onOpenEntity={handleOpenEntity}
+              />
+            )}
+            {activeTab === 'bookmarks' && (
+              <BookmarksScreen
+                palette={palette}
+                bookmarkCodes={bookmarkCodes}
+                recentConsultations={recentList}
+                onOpenCode={handleOpenCode}
+                onToggleBookmark={handleToggleBookmark}
+              />
+            )}
+          </>
         )}
       </View>
 
-      {/* Barra de navegación inferior móvil */}
+      {/* Navegación inferior de 4 pestañas (>= 56 dp) */}
       <SafeAreaView
         edges={['bottom']}
         style={[
@@ -203,28 +308,40 @@ function MainAppContent() {
       >
         <View style={styles.bottomBar}>
           {tabs.map((tab) => {
-            const selected = activeTab === tab.key;
+            const selected = !showAbout && activeTab === tab.key;
             return (
               <Pressable
                 key={tab.key}
-                onPress={() => setActiveTab(tab.key)}
+                onPress={() => handleSelectTab(tab.key)}
                 style={styles.tabBtn}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
+                accessibilityLabel={tab.label}
               >
-                <Ionicons
-                  name={selected ? tab.activeIcon : tab.icon}
-                  size={22}
-                  color={selected ? palette.primary : palette.textMuted}
-                />
+                <View
+                  style={[
+                    styles.tabIndicator,
+                    {
+                      backgroundColor: selected ? palette.primarySoft : 'transparent',
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={selected ? tab.activeIcon : tab.icon}
+                    size={21}
+                    color={selected ? palette.primary : palette.textMuted}
+                  />
+                </View>
                 <Text
                   style={[
                     styles.tabLabel,
                     {
                       color: selected ? palette.primary : palette.textMuted,
-                      fontWeight: selected ? '700' : '500',
+                      fontFamily: selected ? FONT_KEYS.sansBold : FONT_KEYS.sans,
                     },
                   ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
                 >
                   {tab.label}
                 </Text>
@@ -237,20 +354,104 @@ function MainAppContent() {
       {/* Modal de ficha diagnóstica CIE-11 */}
       <DiagnosisDetailModal
         entity={selectedEntity}
-        isBookmarked={selectedEntity ? bookmarkCodes.includes(selectedEntity.code) : false}
+        isBookmarked={selectedEntity?.code ? bookmarkCodes.includes(selectedEntity.code) : false}
         palette={palette}
         onClose={() => setSelectedEntity(null)}
         onToggleBookmark={handleToggleBookmark}
-        onNavigateToCode={handleNavigateToCode}
+        onOpenEntity={handleOpenEntity}
       />
     </SafeAreaView>
   );
 }
 
+class SqliteErrorBoundary extends React.Component<
+  { onError: () => void; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError();
+  }
+
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 export default function App() {
+  const systemScheme = useColorScheme();
+  const [themeOverride, setThemeOverride] = useState<ThemeMode | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const handleLoadError = useCallback(() => setLoadError(true), []);
+
+  const [fontsLoaded, fontError] = useFonts({
+    [FONT_KEYS.sans]: AtkinsonHyperlegible_400Regular,
+    [FONT_KEYS.sansBold]: AtkinsonHyperlegible_700Bold,
+    [FONT_KEYS.mono]: IBMPlexMono_500Medium,
+    [FONT_KEYS.monoBold]: IBMPlexMono_600SemiBold,
+    [FONT_KEYS.display]: Fraunces_600SemiBold,
+  });
+
+  const effectiveScheme: ThemeMode =
+    themeOverride ?? (systemScheme === 'dark' ? 'dark' : 'light');
+  const palette = getPalette(effectiveScheme);
+
+  const splashView = (
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.background }]}>
+      <StatusBar style={effectiveScheme === 'dark' ? 'light' : 'dark'} />
+      <SplashArtwork palette={palette} />
+    </SafeAreaView>
+  );
+
+  if (!fontsLoaded && !fontError) {
+    return <SafeAreaProvider>{splashView}</SafeAreaProvider>;
+  }
+
   return (
     <SafeAreaProvider>
-      <MainAppContent />
+      {loadError ? (
+        <SafeAreaView
+          style={[
+            styles.loading,
+            { backgroundColor: palette.background },
+          ]}
+        >
+          <View
+            style={[
+              styles.errorCard,
+              { backgroundColor: palette.dangerBg, borderColor: palette.dangerBorder },
+            ]}
+          >
+            <Text style={[styles.loadingText, { color: palette.dangerText }]}>
+              No se pudo abrir la CIE-11 guardada en el dispositivo. Verifique que haya espacio libre (o recargue la página para activar el almacenamiento aislado del navegador) y vuelva a abrir la app.
+            </Text>
+          </View>
+        </SafeAreaView>
+      ) : (
+        <SqliteErrorBoundary onError={handleLoadError}>
+          <Suspense fallback={splashView}>
+            <SQLiteProvider
+              databaseName={DATABASE_NAME}
+              assetSource={DATABASE_ASSET}
+              useSuspense
+            >
+              <MainAppContent
+                effectiveScheme={effectiveScheme}
+                palette={palette}
+                onToggleTheme={() =>
+                  setThemeOverride(effectiveScheme === 'dark' ? 'light' : 'dark')
+                }
+              />
+            </SQLiteProvider>
+          </Suspense>
+        </SqliteErrorBoundary>
+      )}
     </SafeAreaProvider>
   );
 }
@@ -263,41 +464,73 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    paddingVertical: SPACING.xs,
     borderBottomWidth: 1,
+    minHeight: 56,
   },
   brandRow: {
+    minHeight: TOUCH_TARGET_MIN,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACING.sm,
+    flexShrink: 1,
+    paddingRight: SPACING.sm,
   },
-  logoMark: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoMarkText: {
-    fontSize: 15,
-    fontWeight: '900',
-    letterSpacing: -0.5,
+  brandTextWrap: {
+    flexShrink: 1,
   },
   appTitle: {
+    fontFamily: FONT_KEYS.display,
+    fontWeight: 'normal',
     fontSize: 17,
-    fontWeight: '800',
+    lineHeight: 20,
   },
   appSubtitle: {
-    fontSize: 11,
-    fontWeight: '500',
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 12,
+    lineHeight: 15,
   },
-  themeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerIconBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.md,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  noticeStrip: {
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+  },
+  navigationNotice: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: SPACING.xxl,
+  },
+  errorCard: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.xl,
+  },
+  loadingText: {
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
   },
   mainBody: {
     flex: 1,
@@ -307,18 +540,28 @@ const styles = StyleSheet.create({
   },
   bottomBar: {
     flexDirection: 'row',
-    height: 58,
+    minHeight: 62,
     alignItems: 'center',
     justifyContent: 'space-around',
+    paddingVertical: SPACING.xs,
   },
   tabBtn: {
     flex: 1,
+    minHeight: TOUCH_TARGET_MIN + 6,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
-    paddingVertical: 6,
+    gap: 2,
+  },
+  tabIndicator: {
+    width: 48,
+    height: 28,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabLabel: {
-    fontSize: 11,
+    fontWeight: 'normal',
+    fontSize: 12,
+    lineHeight: 15,
   },
 });

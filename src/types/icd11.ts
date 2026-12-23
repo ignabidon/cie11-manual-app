@@ -1,88 +1,54 @@
-export type ICD11EntityLevel = 'chapter' | 'block' | 'category' | 'subcategory' | 'extension';
+export type EntityKind = 'chapter' | 'block' | 'window' | 'category';
 
-export type DataSourceMode = 'hybrid' | 'offline' | 'who-api';
-
-export interface ICD11Chapter {
-  /** Número o identificador oficial del capítulo (01..26, V, X) */
-  number: string;
-  /** Rango oficial de códigos CIE-11 MMS */
-  codeRange: string;
-  /** Título oficial en español (OMS CIE-11) */
+export interface EntitySummary {
+  /** Posición en el árbol de la versión incluida; no es estable entre versiones de la OMS */
+  id: number;
+  /** Los bloques y ventanas no tienen código propio */
+  code: string | null;
+  codeRange: string | null;
+  kind: EntityKind;
+  /** 01..26, V o X */
+  chapter: string;
   title: string;
-  /** Título abreviado para navegación móvil */
-  shortTitle: string;
-  /** Resumen clínico del alcance del capítulo */
-  summary: string;
-  /** Identificador de entidad en MMS / Foundation de la OMS */
-  whoEntityId: string;
-  /** Color semántico de acento del capítulo */
-  accentColor: string;
-  /** Nombre de ícono Ionicons compatible con Expo */
-  iconName: string;
+  hasChildren: boolean;
 }
 
-export interface PostcoordinationOption {
-  code: string;
+export interface EntityReference {
   label: string;
-  axis: 'severity' | 'laterality' | 'temporality' | 'manifestation' | 'diagnosisTiming';
-  joiner: '&' | '/';
+  /** Nulo cuando la OMS no enlaza la referencia con una entidad del MMS */
+  id: number | null;
 }
 
-export interface ICD11Entity {
-  /** Identificador interno o Foundation ID */
-  id: string;
-  /** Código alfanumérico CIE-11 (ej. 5A11, 6A70.1, BA00) o rango de bloque (ej. 6A70-6A8Z) */
-  code: string;
-  /** Número del capítulo al que pertenece (01..26, V, X) */
-  chapterNumber: string;
-  /** Código del padre jerárquico (bloque o categoría) si existe */
-  parentCode?: string;
-  /** Nivel jerárquico dentro de la clasificación */
-  level: ICD11EntityLevel;
-  /** Título oficial en español */
-  title: string;
-  /** Definición clínica oficial CIE-11 */
-  definition: string;
-  /** Términos de inclusión / diagnósticos comprendidos */
+export type MultipleValues = 'AllowAlways' | 'NotAllowed' | 'AllowedExceptFromSameBlock';
+
+export interface PostcoordinationAxis {
+  axis: string;
+  required: boolean;
+  multiple: MultipleValues;
+  /** Raíces de los valores admitidos: también valen sus descendientes */
+  values: number[];
+}
+
+export interface Entity extends EntitySummary {
+  definition: string | null;
+  longDefinition: string | null;
+  codingNote: string | null;
   inclusions: string[];
-  /** Exclusiones con referencia cruzada a otros códigos CIE-11 */
-  exclusions: Array<{
-    label: string;
-    targetCode: string;
-  }>;
-  /** Sinónimos y términos del índice de búsqueda clínica */
-  synonyms: string[];
-  /** Nota de codificación oficial (reglas de uso, combinación de códigos) */
-  codingNote?: string;
-  /** Ejes permitidos de postcoordinación para construir clústeres CIE-11 */
-  postcoordinationAxes?: Array<'severity' | 'laterality' | 'temporality' | 'manifestation' | 'diagnosisTiming'>;
-  /** URI oficial de la Fundación OMS */
-  foundationUri: string;
-  /** Origen del registro */
-  source: 'local' | 'who-api';
-  /** Códigos hijos cuando proviene de navegación dinámica */
-  childCodes?: string[];
+  exclusions: EntityReference[];
+  /** Entidades relacionadas que se codifican en otra parte de la clasificación */
+  elsewhere: EntityReference[];
+  indexTerms: string[];
+  axes: PostcoordinationAxis[];
+  uri: string;
+  parent: EntitySummary | null;
 }
 
-export interface SearchMatchInfo {
-  entity: ICD11Entity;
-  score: number;
-  matchedField: 'code' | 'title' | 'synonym' | 'inclusion' | 'definition';
+export interface AxisOption extends EntitySummary {
+  parentId: number | null;
 }
 
-export interface WHOApiCredentials {
-  /** URL de proxy backend (recomendado en producción móvil/web para no exponer clientSecret) */
-  proxyBaseUrl: string;
-  /** Client ID oficial de https://icd.who.int/icdapi (uso directo en desarrollo/servidor) */
-  clientId: string;
-  /** Client Secret oficial de https://icd.who.int/icdapi */
-  clientSecret: string;
-  /** Versión de lanzamiento MMS (ej. 2024-01, 2025-01 o 2026-01) */
-  releaseId: string;
-  /** Idioma ISO para cabeceras Accept-Language */
-  language: 'es' | 'en';
-  /** Modo de operación del repositorio */
-  mode: DataSourceMode;
+export interface SelectedValue extends AxisOption {
+  axis: string;
 }
 
 export interface RecentConsultation {
@@ -90,11 +56,4 @@ export interface RecentConsultation {
   title: string;
   chapterNumber: string;
   timestamp: string;
-}
-
-export interface ClusterSelection {
-  stemCode: string;
-  stemTitle: string;
-  extensions: PostcoordinationOption[];
-  linkedStemCodes: Array<{ code: string; title: string }>;
 }

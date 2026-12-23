@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -7,16 +7,27 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CIE11_LOCAL_ENTITIES } from '../data/cie11Catalog';
-import { getChapterByNumber } from '../services/hybridRepository';
-import { AppPalette } from '../theme/colors';
-import { ICD11Entity, RecentConsultation } from '../types/icd11';
+import { useSQLiteContext } from 'expo-sqlite';
+import { EmptyStateArtwork } from '../components/art/AtelierArtworks';
+import { FamilyShapeMark } from '../components/art/FamilyShapeMark';
+import { CHAPTER_STYLES } from '../data/chapterStyles';
+import { getByCodes } from '../services/catalog';
+import {
+  AppPalette,
+  CONTENT_MAX_WIDTH,
+  FONT_KEYS,
+  FONT_MULTIPLIERS,
+  getChapterFamilyColors,
+  RADII,
+  SPACING,
+  TOUCH_TARGET_MIN,
+} from '../theme';
+import { EntitySummary, RecentConsultation } from '../types/icd11';
 
 interface BookmarksScreenProps {
   palette: AppPalette;
   bookmarkCodes: string[];
   recentConsultations: RecentConsultation[];
-  cachedEntities: Record<string, ICD11Entity>;
   onOpenCode: (code: string) => void;
   onToggleBookmark: (code: string) => void;
 }
@@ -25,122 +36,224 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
   palette,
   bookmarkCodes,
   recentConsultations,
-  cachedEntities,
   onOpenCode,
   onToggleBookmark,
 }) => {
-  const resolveEntity = (code: string): ICD11Entity | undefined => {
-    return (
-      CIE11_LOCAL_ENTITIES.find((e) => e.code.toUpperCase() === code.toUpperCase()) ??
-      cachedEntities[code.toUpperCase()]
-    );
-  };
+  const db = useSQLiteContext();
+  const [saved, setSaved] = useState<Record<string, EntitySummary>>({});
+
+  useEffect(() => {
+    let active = true;
+    getByCodes(db, bookmarkCodes).then((entities) => {
+      if (active) {
+        setSaved(
+          Object.fromEntries(
+            entities.filter((item) => item.code).map((item) => [item.code!, item])
+          )
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [db, bookmarkCodes]);
 
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: palette.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={styles.scrollContent}
     >
-      {/* Diagnósticos guardados */}
-      <View style={styles.sectionHeader}>
-        <Ionicons name="bookmark" size={18} color={palette.primary} />
-        <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
-          Diagnósticos frecuentes ({bookmarkCodes.length})
-        </Text>
-      </View>
-
-      {bookmarkCodes.length === 0 ? (
-        <View
-          style={[
-            styles.emptyBox,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
+      <View style={styles.inner}>
+        <Text
+          style={[styles.pageTitle, { color: palette.textPrimary }]}
+          maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
         >
-          <Text style={[styles.emptyText, { color: palette.textMuted }]}>
-            Guarde códigos frecuentes tocando el ícono de marcador en cualquier diagnóstico para tenerlos disponibles al instante en consulta o guardia.
+          Guardados e historial
+        </Text>
+
+        {/* Diagnósticos guardados */}
+        <View style={styles.sectionHeader}>
+          <Ionicons name="bookmark" size={18} color={palette.primary} />
+          <Text
+            style={[styles.sectionTitle, { color: palette.textPrimary }]}
+            maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+          >
+            Diagnósticos frecuentes ({bookmarkCodes.length})
           </Text>
         </View>
-      ) : (
-        bookmarkCodes.map((code) => {
-          const entity = resolveEntity(code);
-          const chapter = entity ? getChapterByNumber(entity.chapterNumber) : undefined;
-          return (
-            <Pressable
-              key={code}
-              onPress={() => onOpenCode(code)}
-              style={[
-                styles.rowCard,
-                { backgroundColor: palette.surface, borderColor: palette.border },
-              ]}
-            >
-              <View style={[styles.codePill, { backgroundColor: palette.codeBg }]}>
-                <Text style={[styles.codeText, { color: palette.codeText }]}>{code}</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.rowTitle, { color: palette.textPrimary }]}>
-                  {entity?.title ?? `Código guardado ${code}`}
-                </Text>
-                {chapter && (
-                  <Text style={[styles.rowSubtitle, { color: palette.textMuted }]}>
-                    Cap. {chapter.number} · {chapter.shortTitle}
-                  </Text>
-                )}
-              </View>
-              <Pressable
-                onPress={() => onToggleBookmark(code)}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel={`Quitar ${code} de favoritos`}
-              >
-                <Ionicons name="trash-outline" size={19} color={palette.textMuted} />
-              </Pressable>
-            </Pressable>
-          );
-        })
-      )}
 
-      {/* Historial reciente */}
-      <View style={[styles.sectionHeader, { marginTop: 14 }]}>
-        <Ionicons name="time-outline" size={19} color={palette.accentTeal} />
-        <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
-          Consultas recientes ({recentConsultations.length})
-        </Text>
-      </View>
-
-      {recentConsultations.length === 0 ? (
-        <View
-          style={[
-            styles.emptyBox,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <Text style={[styles.emptyText, { color: palette.textMuted }]}>
-            Los diagnósticos y categorías que abra durante su sesión aparecerán aquí automáticamente.
-          </Text>
-        </View>
-      ) : (
-        recentConsultations.map((item) => (
-          <Pressable
-            key={`${item.code}-${item.timestamp}`}
-            onPress={() => onOpenCode(item.code)}
+        {bookmarkCodes.length === 0 ? (
+          <View
             style={[
-              styles.rowCard,
+              styles.emptyBox,
               { backgroundColor: palette.surface, borderColor: palette.border },
             ]}
           >
-            <View style={[styles.codePill, { backgroundColor: palette.primarySoft }]}>
-              <Text style={[styles.codeText, { color: palette.primary }]}>{item.code}</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { color: palette.textPrimary }]}>{item.title}</Text>
-              <Text style={[styles.rowSubtitle, { color: palette.textMuted }]}>
-                Capítulo {item.chapterNumber}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
-          </Pressable>
-        ))
-      )}
+            <EmptyStateArtwork palette={palette} variant="bookmarks" />
+            <Text
+              style={[styles.emptyTitle, { color: palette.textPrimary }]}
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+            >
+              Aún no has guardado códigos
+            </Text>
+            <Text
+              style={[styles.emptyText, { color: palette.textSecondary }]}
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+            >
+              Toca el marcador en cualquier diagnóstico para tenerlo disponible al instante en consulta o guardia.
+            </Text>
+          </View>
+        ) : (
+          bookmarkCodes.map((code) => {
+            const entity = saved[code];
+            const chapterNum = entity?.chapter ?? '01';
+            const { family, colors } = getChapterFamilyColors(chapterNum, palette.mode);
+
+            return (
+              <Pressable
+                key={code}
+                onPress={() => onOpenCode(code)}
+                style={({ pressed }) => [
+                  styles.rowCard,
+                  {
+                    backgroundColor: pressed ? palette.surfaceMuted : palette.surface,
+                    borderColor: palette.border,
+                    borderLeftColor: colors.accent,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Abrir código guardado ${code}, ${entity?.title ?? ''}`}
+              >
+                <FamilyShapeMark shape={family.shape} color={colors.accent} size={13} />
+                <View
+                  style={[
+                    styles.codePill,
+                    { backgroundColor: colors.soft, borderColor: colors.border },
+                  ]}
+                >
+                  <Text
+                    style={[styles.codeText, { color: colors.accent }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                  >
+                    {code}
+                  </Text>
+                </View>
+                <View style={styles.rowTextWrap}>
+                  <Text
+                    style={[styles.rowTitle, { color: palette.textPrimary }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                  >
+                    {entity?.title ?? `Código guardado ${code}`}
+                  </Text>
+                  {entity && (
+                    <Text
+                      style={[styles.rowSubtitle, { color: palette.textMuted }]}
+                      maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                    >
+                      Cap. {entity.chapter} · {CHAPTER_STYLES[entity.chapter]?.shortTitle} · {family.name}
+                    </Text>
+                  )}
+                </View>
+                <Pressable
+                  onPress={() => onToggleBookmark(code)}
+                  style={styles.removeBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Quitar ${code} de favoritos`}
+                >
+                  <Ionicons name="trash-outline" size={20} color={palette.textMuted} />
+                </Pressable>
+              </Pressable>
+            );
+          })
+        )}
+
+        {/* Historial reciente */}
+        <View style={[styles.sectionHeader, { marginTop: SPACING.md }]}>
+          <Ionicons name="time-outline" size={19} color={palette.accentTeal} />
+          <Text
+            style={[styles.sectionTitle, { color: palette.textPrimary }]}
+            maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+          >
+            Consultas recientes ({recentConsultations.length})
+          </Text>
+        </View>
+
+        {recentConsultations.length === 0 ? (
+          <View
+            style={[
+              styles.emptyBox,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <EmptyStateArtwork palette={palette} variant="recent" />
+            <Text
+              style={[styles.emptyTitle, { color: palette.textPrimary }]}
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+            >
+              Sin consultas recientes
+            </Text>
+            <Text
+              style={[styles.emptyText, { color: palette.textSecondary }]}
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+            >
+              Los diagnósticos y categorías que abras durante tu sesión aparecerán aquí automáticamente.
+            </Text>
+          </View>
+        ) : (
+          recentConsultations.map((item) => {
+            const { family, colors } = getChapterFamilyColors(
+              item.chapterNumber,
+              palette.mode
+            );
+            return (
+              <Pressable
+                key={`${item.code}-${item.timestamp}`}
+                onPress={() => onOpenCode(item.code)}
+                style={({ pressed }) => [
+                  styles.rowCard,
+                  {
+                    backgroundColor: pressed ? palette.surfaceMuted : palette.surface,
+                    borderColor: palette.border,
+                    borderLeftColor: colors.accent,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Abrir consulta reciente ${item.code}, ${item.title}`}
+              >
+                <FamilyShapeMark shape={family.shape} color={colors.accent} size={13} />
+                <View
+                  style={[
+                    styles.codePill,
+                    { backgroundColor: colors.soft, borderColor: colors.border },
+                  ]}
+                >
+                  <Text
+                    style={[styles.codeText, { color: colors.accent }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                  >
+                    {item.code}
+                  </Text>
+                </View>
+                <View style={styles.rowTextWrap}>
+                  <Text
+                    style={[styles.rowTitle, { color: palette.textPrimary }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                  >
+                    {item.title}
+                  </Text>
+                  <Text
+                    style={[styles.rowSubtitle, { color: palette.textMuted }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                  >
+                    Capítulo {item.chapterNumber} · {family.name}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
+              </Pressable>
+            );
+          })
+        )}
+      </View>
     </ScrollView>
   );
 };
@@ -149,54 +262,97 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  content: {
-    padding: 16,
-    paddingBottom: 32,
-    gap: 10,
+  scrollContent: {
+    padding: SPACING.lg,
+    paddingBottom: SPACING.xxxl,
+    alignItems: 'center',
+  },
+  inner: {
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+    gap: SPACING.sm,
+  },
+  pageTitle: {
+    fontFamily: FONT_KEYS.display,
+    fontWeight: 'normal',
+    fontSize: 28,
+    lineHeight: 34,
+    marginBottom: SPACING.xs,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
     marginBottom: 2,
   },
   sectionTitle: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
     fontSize: 16,
-    fontWeight: '800',
   },
   emptyBox: {
-    borderRadius: 14,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    padding: 16,
+    padding: SPACING.xl,
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  emptyTitle: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 16,
+    textAlign: 'center',
   },
   emptyText: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
   },
   rowCard: {
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 14,
+    borderRadius: RADII.md,
     borderWidth: 1,
-    padding: 14,
-    gap: 12,
+    borderLeftWidth: 4,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    paddingVertical: SPACING.sm,
+    gap: SPACING.sm,
   },
   codePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
   },
   codeText: {
+    fontFamily: FONT_KEYS.monoBold,
+    fontWeight: 'normal',
     fontSize: 13,
-    fontWeight: '800',
+  },
+  rowTextWrap: {
+    flex: 1,
+    gap: 2,
   },
   rowTitle: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
     fontSize: 14,
-    fontWeight: '700',
     lineHeight: 19,
   },
   rowSubtitle: {
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
     fontSize: 12,
-    marginTop: 2,
+  },
+  removeBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.md,
   },
 });
