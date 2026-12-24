@@ -117,20 +117,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       contentContainerStyle={styles.scrollContent}
     >
       <View style={styles.inner}>
-        {/* Obra principal de portada — el texto nunca se superpone sobre el arte */}
-        <View
-          style={
-            width >= 600
-              ? { paddingHorizontal: SPACING.lg, paddingTop: SPACING.md }
-              : undefined
-          }
-        >
-          <HomeHeroArtwork
-            palette={palette}
-            height={width >= 600 ? 220 : 184}
-            wide={width >= 600}
-          />
-        </View>
+        {/* Banner artístico panorámico (88 dp, igual que las demás pestañas) */}
+        <HomeHeroArtwork
+          palette={palette}
+          height={88}
+          wide={width >= 600}
+        />
 
         <View style={styles.body}>
           <Text

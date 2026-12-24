@@ -29,7 +29,7 @@ interface BaseArtProps {
  */
 export const HomeHeroArtwork: React.FC<
   BaseArtProps & { height?: number; wide?: boolean }
-> = ({ palette, height = 188, wide = false }) => {
+> = ({ palette, height = 88, wide = false }) => {
   const cobalto = getFamilySlice(getFamilyById('cobalto'), palette.mode);
   const teal = getFamilySlice(getFamilyById('teal'), palette.mode);
 
@@ -40,9 +40,6 @@ export const HomeHeroArtwork: React.FC<
         {
           height,
           backgroundColor: cobalto.soft,
-          borderRadius: wide ? 16 : 0,
-          borderWidth: wide ? 1 : 0,
-          borderColor: palette.border,
         },
       ]}
       accessibilityElementsHidden
@@ -51,76 +48,67 @@ export const HomeHeroArtwork: React.FC<
       <Svg
         width="100%"
         height="100%"
-        viewBox={wide ? '-120 0 630 190' : '0 0 390 190'}
+        viewBox={wide ? '-120 0 630 88' : '0 0 390 88'}
         preserveAspectRatio="xMidYMid slice"
       >
-        <Defs>
-          <LinearGradient id="heroFade" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0.72" stopColor={palette.background} stopOpacity="0" />
-            <Stop offset="1" stopColor={palette.background} stopOpacity="1" />
-          </LinearGradient>
-        </Defs>
-
-        <Rect x="-160" width="720" height="190" fill={cobalto.soft} />
+        <Rect x="-160" width="720" height="88" fill={cobalto.soft} />
         {/* Extensiones laterales serenas para viewBox panorámico en tablets */}
         {wide && (
           <G>
-            <Polygon points="-160,190 -160,96 0,58 0,190" fill={cobalto.accent} fillOpacity="0.9" />
-            <Polygon points="-160,96 0,0 148,16 0,58" fill={palette.artSun} fillOpacity="0.22" />
-            <Polygon points="390,54 560,24 560,190 390,190" fill={palette.artSand} fillOpacity="0.92" />
-            <Polygon points="390,0 560,0 560,92 390,118" fill={palette.artSky} fillOpacity="0.88" />
+            <Polygon points="-160,88 -160,34 0,18 0,88" fill={cobalto.accent} fillOpacity="0.9" />
+            <Polygon points="-160,34 0,0 148,10 0,18" fill={palette.artSun} fillOpacity="0.22" />
+            <Polygon points="390,22 560,10 560,88 390,88" fill={palette.artSand} fillOpacity="0.92" />
+            <Polygon points="390,0 560,0 560,44 390,56" fill={palette.artSky} fillOpacity="0.88" />
           </G>
         )}
         {/* Campo abstracto superior derecho */}
-        <Polygon points="246,0 390,0 390,118 292,86" fill={palette.artSky} fillOpacity="0.88" />
+        <Polygon points="246,0 390,0 390,56 292,40" fill={palette.artSky} fillOpacity="0.88" />
         {/* Plano facetado principal izquierdo */}
-        <Polygon points="0,190 0,58 148,16 218,190" fill={cobalto.accent} fillOpacity="0.9" />
+        <Polygon points="0,88 0,24 148,6 218,88" fill={cobalto.accent} fillOpacity="0.9" />
         {/* Plano cálido derecho (arena) */}
-        <Polygon points="148,16 390,54 390,190 218,190" fill={palette.artSand} fillOpacity="0.92" />
+        <Polygon points="148,6 390,24 390,88 218,88" fill={palette.artSand} fillOpacity="0.92" />
         {/* Prisma de luz intermedio */}
-        <Polygon points="68,190 218,190 166,94" fill={teal.soft} fillOpacity="0.82" />
+        <Polygon points="68,88 218,88 166,40" fill={teal.soft} fillOpacity="0.82" />
         {/* Faceta ámbar translúcida */}
-        <Polygon points="0,58 148,16 116,108" fill={palette.artSun} fillOpacity="0.45" />
+        <Polygon points="0,24 148,6 116,52" fill={palette.artSun} fillOpacity="0.45" />
         {/* Disco solar / marcapáginas */}
-        <Circle cx="304" cy="48" r="24" fill={palette.artSun} fillOpacity="0.95" />
+        <Circle cx="304" cy="24" r="12" fill={palette.artSun} fillOpacity="0.95" />
         <Circle
-          cx="316"
-          cy="48"
-          r="14"
+          cx="310"
+          cy="24"
+          r="7"
           fill="#FFF8E7"
           fillOpacity={palette.mode === 'dark' ? '0.2' : '0.38'}
         />
 
         {/* Motivo surrealista sereno: arco abierto al cielo + escalera geométrica */}
         <Path
-          d="M262 174V118A22 22 0 0 1 306 118V174Z"
+          d="M262 88V52A14 14 0 0 1 290 52V88Z"
           fill={palette.artSkyLight}
           stroke={palette.artLine}
-          strokeWidth="1.6"
+          strokeWidth="1.4"
         />
         <Path
-          d="M276 174V124A14 14 0 0 1 304 124"
+          d="M270 88V56A8 8 0 0 1 286 56"
           fill="none"
           stroke={palette.artSky}
-          strokeWidth="1.2"
+          strokeWidth="1.1"
           opacity="0.7"
         />
-        <G fill={palette.background} stroke={palette.artLine} strokeWidth="1.3">
-          <Rect x="192" y="164" width="28" height="8" />
-          <Rect x="206" y="156" width="28" height="8" />
-          <Rect x="220" y="148" width="28" height="8" />
-          <Rect x="234" y="140" width="28" height="8" />
+        <G fill={palette.background} stroke={palette.artLine} strokeWidth="1.1">
+          <Rect x="210" y="76" width="22" height="5" />
+          <Rect x="220" y="70" width="22" height="5" />
+          <Rect x="230" y="64" width="22" height="5" />
+          <Rect x="240" y="58" width="22" height="5" />
         </G>
 
         {/* Trazos cubistas finos de tinta */}
-        <G stroke={palette.artLine} strokeWidth="1.15" opacity="0.48" fill="none">
-          <Path d="M0 58L218 190" />
-          <Path d="M148 16L166 94" />
-          <Path d="M390 54L218 190" />
-          <Path d="M246 0L292 86" />
+        <G stroke={palette.artLine} strokeWidth="1" opacity="0.42" fill="none">
+          <Path d="M0 24L218 88" />
+          <Path d="M148 6L166 40" />
+          <Path d="M390 24L218 88" />
+          <Path d="M246 0L292 40" />
         </G>
-
-        <Rect x="-160" width="720" height="190" fill="url(#heroFade)" />
       </Svg>
     </View>
   );

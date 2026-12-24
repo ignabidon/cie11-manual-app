@@ -189,13 +189,6 @@ function MainAppContent({
             >
               Manual CIE-11
             </Text>
-            <Text
-              style={[styles.appSubtitle, { color: palette.textMuted }]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
-            >
-              2026-01 · Sin conexión
-            </Text>
           </View>
         </Pressable>
 
@@ -499,12 +492,6 @@ const styles = StyleSheet.create({
     fontWeight: 'normal',
     fontSize: 17,
     lineHeight: 20,
-  },
-  appSubtitle: {
-    fontFamily: FONT_KEYS.sans,
-    fontWeight: 'normal',
-    fontSize: 12,
-    lineHeight: 15,
   },
   topActions: {
     flexDirection: 'row',
