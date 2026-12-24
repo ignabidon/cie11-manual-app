@@ -96,14 +96,14 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
   return (
     <View style={[styles.container, { backgroundColor: palette.background }]}>
       <View style={styles.innerColumn}>
-        {/* Viñeta artística compacta antes de escribir — se recoge al buscar */}
+        {/* Banner artístico de 88 dp antes de escribir — se recoge al buscar */}
         {!hasQuery && (
           <View style={[styles.vignetteWrap, { borderBottomColor: palette.border }]}>
             <ChapterFamilyArtwork
               familyId={activeVignetteFamily}
               palette={palette}
-              variant="vignette"
-              height={58}
+              variant="header"
+              height={88}
             />
           </View>
         )}
