@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler,
   FlatList,
   Pressable,
   ScrollView,
@@ -64,21 +63,18 @@ const CHAPTER_RANGES: Array<{
 
 interface ExploreScreenProps {
   palette: AppPalette;
-  initialChapter?: EntitySummary | null;
-  onClearInitialChapter?: () => void;
+  path: EntitySummary[];
+  onChangePath: (path: EntitySummary[]) => void;
   onOpenEntity: (id: number) => void;
 }
 
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   palette,
-  initialChapter = null,
-  onClearInitialChapter,
+  path,
+  onChangePath,
   onOpenEntity,
 }) => {
   const db = useSQLiteContext();
-  const [path, setPath] = useState<EntitySummary[]>(() =>
-    initialChapter ? [initialChapter] : []
-  );
   const [items, setItems] = useState<EntitySummary[]>([]);
   const [rangeFilter, setRangeFilter] = useState<ChapterRangeKey>('all');
   const [chapterQuery, setChapterQuery] = useState('');
@@ -86,15 +82,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const current = path[path.length - 1];
   const currentId = current?.id;
-
-  useEffect(() => {
-    if (initialChapter) {
-      setPath([initialChapter]);
-      setRangeFilter('all');
-      setChapterQuery('');
-      onClearInitialChapter?.();
-    }
-  }, [initialChapter, onClearInitialChapter]);
 
   useEffect(() => {
     rootScrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -111,18 +98,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     };
   }, [db, currentId]);
 
-  useEffect(() => {
-    if (currentId === undefined) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setPath((prev) => prev.slice(0, -1));
-      return true;
-    });
-    return () => subscription.remove();
-  }, [currentId]);
-
   const handlePress = (item: EntitySummary) => {
     if (item.hasChildren) {
-      setPath((prev) => [...prev, item]);
+      onChangePath([...path, item]);
     } else {
       onOpenEntity(item.id);
     }
@@ -197,7 +175,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   ]}
                 >
                   <Pressable
-                    onPress={() => setPath((prev) => prev.slice(0, -1))}
+                    onPress={() => onChangePath(path.slice(0, -1))}
                     style={({ pressed }) => [
                       styles.backButton,
                       { backgroundColor: pressed ? palette.surfaceMuted : 'transparent' },
@@ -339,12 +317,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               nativeID="chapters-filter"
               value={chapterQuery}
               onChangeText={handleQueryChange}
-              placeholder="Filtrar capítulo por número, código o tema…"
+              placeholder="Número, código o tema"
               placeholderTextColor={palette.textMuted}
               style={[styles.searchInput, { color: palette.textPrimary }]}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
               accessibilityLabel="Filtrar capítulo por número, código o tema"
             />
             {chapterQuery.length > 0 && (

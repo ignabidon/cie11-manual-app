@@ -45,7 +45,13 @@ import {
   ThemeMode,
   TOUCH_TARGET_MIN,
 } from './src/theme';
-import { Entity, EntitySummary, RecentConsultation } from './src/types/icd11';
+import {
+  Entity,
+  EntitySummary,
+  PostcoordinationAxis,
+  RecentConsultation,
+} from './src/types/icd11';
+import { useBackNavigation } from './src/navigation/useBackNavigation';
 
 type TabKey = 'home' | 'chapters' | 'search' | 'bookmarks';
 
@@ -64,13 +70,36 @@ function MainAppContent({
 }: MainAppContentProps) {
   const db = useSQLiteContext();
   const [activeTab, setActiveTab] = useState<TabKey>('home');
-  const [previousTab, setPreviousTab] = useState<TabKey>('home');
   const [showAbout, setShowAbout] = useState(false);
-  const [chapterJump, setChapterJump] = useState<EntitySummary | null>(null);
-  const [selectedEntity, setSelectedEntity] = useState<Entity | null>(null);
+  const [chapterPath, setChapterPath] = useState<EntitySummary[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchChapter, setSearchChapter] = useState<string | null>(null);
+  /** Fichas abiertas, de la primera a la actual: permite volver a la anterior. */
+  const [entityStack, setEntityStack] = useState<Entity[]>([]);
+  const [openAxis, setOpenAxis] = useState<PostcoordinationAxis | null>(null);
   const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
   const [bookmarkCodes, setBookmarkCodes] = useState<string[]>([]);
   const [recentList, setRecentList] = useState<RecentConsultation[]>([]);
+
+  const selectedEntity = entityStack[entityStack.length - 1] ?? null;
+
+  const handleBack = () => {
+    if (openAxis) setOpenAxis(null);
+    else if (entityStack.length > 0) setEntityStack((prev) => prev.slice(0, -1));
+    else if (showAbout) setShowAbout(false);
+    else if (activeTab === 'chapters' && chapterPath.length > 0) {
+      setChapterPath((prev) => prev.slice(0, -1));
+    } else setActiveTab('home');
+  };
+
+  /** Pasos que «Atrás» puede deshacer antes de salir de la app. */
+  const backSteps =
+    (openAxis ? 1 : 0) +
+    entityStack.length +
+    (showAbout ? 1 : 0) +
+    (activeTab === 'home' ? 0 : 1) +
+    (activeTab === 'chapters' ? chapterPath.length : 0);
+  useBackNavigation(backSteps, handleBack);
 
   useEffect(() => {
     (async () => {
@@ -88,7 +117,10 @@ function MainAppContent({
     setNavigationNotice(null);
     const entity = await getEntity(db, id);
     if (!entity) return;
-    setSelectedEntity(entity);
+    setOpenAxis(null);
+    setEntityStack((prev) =>
+      prev[prev.length - 1]?.id === entity.id ? prev : [...prev, entity]
+    );
     if (entity.kind === 'category' && entity.code) {
       setRecentList(
         await recordRecentConsultation({
@@ -121,31 +153,25 @@ function MainAppContent({
   const handleSelectTab = (tab: TabKey) => {
     setShowAbout(false);
     setNavigationNotice(null);
-    setChapterJump(null);
+    // Tocar otra vez «Capítulos» vuelve al listado completo.
+    if (tab === 'chapters' && activeTab === 'chapters' && !showAbout) setChapterPath([]);
     setActiveTab(tab);
   };
 
-  const handleOpenAbout = () => {
-    setPreviousTab(activeTab);
-    setShowAbout(true);
-  };
+  const handleOpenAbout = () => setShowAbout(true);
 
   const handleOpenChapter = useCallback((chapter: EntitySummary) => {
-    setChapterJump(chapter);
+    setChapterPath([chapter]);
     setShowAbout(false);
     setNavigationNotice(null);
     setActiveTab('chapters');
   }, []);
 
   const handleGoToChapters = useCallback(() => {
-    setChapterJump(null);
+    setChapterPath([]);
     setShowAbout(false);
     setNavigationNotice(null);
     setActiveTab('chapters');
-  }, []);
-
-  const handleClearChapterJump = useCallback(() => {
-    setChapterJump(null);
   }, []);
 
   const tabs: Array<{
@@ -256,10 +282,7 @@ function MainAppContent({
         {showAbout ? (
           <AboutScreen
             palette={palette}
-            onBack={() => {
-              setShowAbout(false);
-              setActiveTab(previousTab);
-            }}
+            onBack={() => setShowAbout(false)}
           />
         ) : (
           <>
@@ -278,6 +301,10 @@ function MainAppContent({
             {activeTab === 'search' && (
               <SearchScreen
                 palette={palette}
+                query={searchQuery}
+                onChangeQuery={setSearchQuery}
+                chapterFilter={searchChapter}
+                onChangeChapterFilter={setSearchChapter}
                 bookmarkCodes={bookmarkCodes}
                 onOpenEntity={handleOpenEntity}
                 onToggleBookmark={handleToggleBookmark}
@@ -286,8 +313,8 @@ function MainAppContent({
             {activeTab === 'chapters' && (
               <ExploreScreen
                 palette={palette}
-                initialChapter={chapterJump}
-                onClearInitialChapter={handleClearChapterJump}
+                path={chapterPath}
+                onChangePath={setChapterPath}
                 onOpenEntity={handleOpenEntity}
               />
             )}
@@ -360,9 +387,16 @@ function MainAppContent({
       {/* Modal de ficha diagnóstica CIE-11 */}
       <DiagnosisDetailModal
         entity={selectedEntity}
+        depth={entityStack.length}
+        openAxis={openAxis}
+        onChangeAxis={setOpenAxis}
         isBookmarked={selectedEntity?.code ? bookmarkCodes.includes(selectedEntity.code) : false}
         palette={palette}
-        onClose={() => setSelectedEntity(null)}
+        onBack={handleBack}
+        onClose={() => {
+          setOpenAxis(null);
+          setEntityStack([]);
+        }}
         onToggleBookmark={handleToggleBookmark}
         onOpenEntity={handleOpenEntity}
       />
