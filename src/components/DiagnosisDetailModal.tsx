@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -39,8 +39,13 @@ import { Postcoordination } from './Postcoordination';
 
 interface DiagnosisDetailModalProps {
   entity: Entity | null;
+  /** Cuántas fichas hay abiertas, contando esta. */
+  depth: number;
+  openAxis: PostcoordinationAxis | null;
+  onChangeAxis: (axis: PostcoordinationAxis | null) => void;
   isBookmarked: boolean;
   palette: AppPalette;
+  onBack: () => void;
   onClose: () => void;
   onToggleBookmark: (code: string) => void;
   onOpenEntity: (id: number) => void;
@@ -57,8 +62,12 @@ const MAX_INDEX_TERMS = 30;
 
 export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
   entity,
+  depth,
+  openAxis,
+  onChangeAxis: setOpenAxis,
   isBookmarked,
   palette,
+  onBack,
   onClose,
   onToggleBookmark,
   onOpenEntity,
@@ -66,15 +75,31 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
   const db = useSQLiteContext();
   const reduceMotion = useReducedMotion();
   const [selected, setSelected] = useState<SelectedValue[]>([]);
-  const [openAxis, setOpenAxis] = useState<PostcoordinationAxis | null>(null);
   const [children, setChildren] = useState<EntitySummary[]>([]);
   const [showAllTerms, setShowAllTerms] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
   const entityId = entity?.id;
+  /** Lo que se recupera de cada ficha al volver a ella, según su profundidad. */
+  const visits = useRef<Array<{ scroll: number; selected: SelectedValue[] }>>([]);
+  const lastDepth = useRef(0);
+  const pendingScroll = useRef(0);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const changeSelected = (next: SelectedValue[]) => {
+    setSelected(next);
+    if (visits.current[depth]) visits.current[depth].selected = next;
+  };
 
   useEffect(() => {
-    setSelected([]);
-    setOpenAxis(null);
+    const visit = (depth < lastDepth.current && visits.current[depth]) || {
+      scroll: 0,
+      selected: [],
+    };
+    lastDepth.current = depth;
+    visits.current = visits.current.slice(0, depth);
+    visits.current[depth] = visit;
+    pendingScroll.current = visit.scroll;
+    setSelected(visit.selected);
     setChildren([]);
     setShowAllTerms(false);
     setCopiedNotice(false);
@@ -86,7 +111,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
     return () => {
       active = false;
     };
-  }, [db, entityId]);
+  }, [db, entityId, depth]);
 
   if (!entity) return null;
 
@@ -198,7 +223,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
       visible={Boolean(entity)}
       animationType={reduceMotion ? 'none' : 'slide'}
       presentationStyle="pageSheet"
-      onRequestClose={() => (openAxis ? setOpenAxis(null) : onClose())}
+      onRequestClose={onBack}
     >
       <View style={[styles.container, { backgroundColor: palette.background }]}>
         <View style={[styles.familyBar, { backgroundColor: colors.accent }]} />
@@ -216,8 +241,22 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Cerrar ficha diagnóstica"
           >
-            <Ionicons name="chevron-down" size={24} color={palette.textPrimary} />
+            <Ionicons
+              name={depth > 1 ? 'close' : 'chevron-down'}
+              size={24}
+              color={palette.textPrimary}
+            />
           </Pressable>
+          {depth > 1 ? (
+            <Pressable
+              onPress={onBack}
+              style={styles.iconBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Volver a la ficha anterior"
+            >
+              <Ionicons name="arrow-back" size={23} color={palette.textPrimary} />
+            </Pressable>
+          ) : null}
 
           <View style={styles.headerCenter}>
             <FamilyShapeMark shape={family.shape} color={colors.accent} size={13} />
@@ -256,7 +295,27 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          key={`${depth}-${entity.id}`}
+          ref={scrollRef}
+          contentContainerStyle={styles.scrollContent}
+          scrollEventThrottle={100}
+          onScroll={({ nativeEvent }) => {
+            const { y } = nativeEvent.contentOffset;
+            if (y < pendingScroll.current - 1) return;
+            pendingScroll.current = 0;
+            if (visits.current[depth]) visits.current[depth].scroll = y;
+          }}
+          onScrollBeginDrag={() => {
+            pendingScroll.current = 0;
+          }}
+          onContentSizeChange={() => {
+            // El contenido se completa de a poco: se reintenta hasta llegar a donde estaba.
+            if (pendingScroll.current > 0) {
+              scrollRef.current?.scrollTo({ y: pendingScroll.current, animated: false });
+            }
+          }}
+        >
           <View style={styles.inner}>
             {/* Tarjeta principal con viñeta artística compacta arriba (nunca detrás del texto) */}
             <View
@@ -435,7 +494,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
                 familyColors={colors}
                 palette={palette}
                 onOpenAxis={setOpenAxis}
-                onClear={() => setSelected([])}
+                onClear={() => changeSelected([])}
               />
             ) : null}
 
@@ -590,7 +649,7 @@ export const DiagnosisDetailModal: React.FC<DiagnosisDetailModalProps> = ({
               .map((item) => item.id)}
             familyColors={colors}
             palette={palette}
-            onToggle={(option) => setSelected((prev) => toggleValue(prev, openAxis, option))}
+            onToggle={(option) => changeSelected(toggleValue(selected, openAxis, option))}
             onClose={() => setOpenAxis(null)}
           />
         ) : null}

@@ -9,8 +9,10 @@ import {
   SelectedValue,
 } from '../types/icd11';
 import {
+  completeAlternative,
   getQueries,
   getSearchWords,
+  getSimilarWords,
   looksLikeCode,
   normalizeText,
   scoreMatch,
@@ -22,6 +24,8 @@ export const DATABASE_NAME = 'cie11-mms-es-2026-01.db';
 const SUMMARY = `e.id, e.code, e.code_range, e.kind, e.chapter, e.title, e.parent_id,
   e.last_id > e.id AS has_children`;
 const CANDIDATES = 400;
+/** Peso de títulos y términos en `posting`; las definiciones pesan menos (scripts/build-mms-db.mjs). */
+const TERM_WEIGHT = 4;
 export const RESULTS = 100;
 
 interface SummaryRow {
@@ -65,10 +69,11 @@ function parseList<T>(value: string | null): T[] {
 }
 
 /** Entidades que contienen todas las palabras (por comienzo de palabra), con su relevancia. */
-function matchWords(words: string[]) {
+function matchWords(words: string[], minWeight = 1) {
   const matches = words.map(
     (_, i) => `(SELECT entity_id, max(weight) AS weight FROM posting
        WHERE word_id IN (SELECT id FROM word WHERE text >= ? AND text < ?)
+         AND weight >= ${minWeight}
        GROUP BY entity_id) w${i}`
   );
   return {
@@ -134,11 +139,17 @@ export async function getEntity(db: SQLiteDatabase, id: number): Promise<Entity 
   };
 }
 
+export interface SearchResult {
+  items: EntitySummary[];
+  /** Lo que se buscó en lugar de lo escrito, si lo escrito no daba resultados. */
+  correctedQuery: string | null;
+}
+
 export async function searchCatalog(
   db: SQLiteDatabase,
   query: string,
   chapter: string | null
-): Promise<EntitySummary[]> {
+): Promise<SearchResult> {
   const trimmed = query.trim();
   if (looksLikeCode(trimmed)) {
     const byCode = await db.getAllAsync<SummaryRow>(
@@ -149,27 +160,83 @@ export async function searchCatalog(
       chapter,
       chapter
     );
-    if (byCode.length > 0) return byCode.map(toOption);
+    if (byCode.length > 0) return { items: byCode.map(toOption), correctedQuery: null };
   }
 
+  const items = await searchQueries(db, trimmed, chapter);
+  if (items.length > 0) return { items, correctedQuery: null };
+
+  const correctedQuery = completeAlternative(trimmed) ?? (await correctSpelling(db, trimmed));
+  if (!correctedQuery) return { items, correctedQuery: null };
+  const corrected = await searchQueries(db, correctedQuery, chapter);
+  return { items: corrected, correctedQuery: corrected.length > 0 ? correctedQuery : null };
+}
+
+async function searchQueries(
+  db: SQLiteDatabase,
+  query: string,
+  chapter: string | null
+): Promise<EntitySummary[]> {
   const found = new Map<number, EntitySummary>();
-  for (const normalized of getQueries(trimmed)) {
-    for (const item of await searchWords(db, normalized, chapter)) {
+  const queries = getQueries(query);
+  for (const [i, normalized] of queries.entries()) {
+    // Una equivalencia nombra un diagnóstico: no alcanza con que aparezca en una definición.
+    const minWeight = i < queries.length - 1 ? TERM_WEIGHT : 1;
+    for (const item of await searchWords(db, normalized, chapter, minWeight)) {
       if (!found.has(item.id)) found.set(item.id, item);
     }
   }
   return [...found.values()].slice(0, RESULTS);
 }
 
+let vocabulary: Promise<string[]> | null = null;
+
+function getVocabulary(db: SQLiteDatabase): Promise<string[]> {
+  vocabulary ??= db
+    .getAllAsync<{ text: string }>('SELECT text FROM word')
+    .then((rows) => rows.map((row) => row.text))
+    .catch((error) => {
+      vocabulary = null;
+      throw error;
+    });
+  return vocabulary;
+}
+
+/** Cambia cada palabra desconocida por la más parecida; entre iguales, la más usada en la CIE-11. */
+async function correctSpelling(db: SQLiteDatabase, query: string): Promise<string | null> {
+  const words = getSearchWords(normalizeText(query));
+  if (!words.some((word) => word.length >= 5)) return null;
+  const known = await getVocabulary(db);
+  let changed = false;
+  const corrected: string[] = [];
+  for (const word of words) {
+    const similar = getSimilarWords(word, known);
+    let [replacement] = similar;
+    if (similar.length > 1) {
+      const row = await db.getFirstAsync<{ text: string }>(
+        `SELECT w.text FROM word w JOIN posting p ON p.word_id = w.id
+         WHERE w.text IN (${similar.map(() => '?').join(',')})
+         GROUP BY w.id ORDER BY count(*) DESC, w.text LIMIT 1`,
+        similar
+      );
+      replacement = row?.text ?? replacement;
+    }
+    if (replacement) changed = true;
+    corrected.push(replacement ?? word);
+  }
+  return changed ? corrected.join(' ') : null;
+}
+
 async function searchWords(
   db: SQLiteDatabase,
   normalized: string,
-  chapter: string | null
+  chapter: string | null,
+  minWeight: number
 ): Promise<EntitySummary[]> {
   const words = getSearchWords(normalized);
   if (words.length === 0) return [];
 
-  const match = matchWords(words);
+  const match = matchWords(words, minWeight);
   const rows = await db.getAllAsync<SummaryRow & { inclusions: string | null; index_terms: string | null }>(
     `SELECT ${SUMMARY}, e.inclusions, e.index_terms
      FROM ${match.source} JOIN entity e ON e.id = w0.entity_id

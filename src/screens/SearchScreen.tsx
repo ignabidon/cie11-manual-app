@@ -33,6 +33,10 @@ import { EntitySummary } from '../types/icd11';
 
 interface SearchScreenProps {
   palette: AppPalette;
+  query: string;
+  onChangeQuery: (query: string) => void;
+  chapterFilter: string | null;
+  onChangeChapterFilter: (chapter: string | null) => void;
   bookmarkCodes: string[];
   onOpenEntity: (id: number) => void;
   onToggleBookmark: (code: string) => void;
@@ -51,15 +55,18 @@ const QUICK_SUGGESTIONS = [
 
 export const SearchScreen: React.FC<SearchScreenProps> = ({
   palette,
+  query,
+  onChangeQuery: setQuery,
+  chapterFilter,
+  onChangeChapterFilter: setChapterFilter,
   bookmarkCodes,
   onOpenEntity,
   onToggleBookmark,
 }) => {
   const db = useSQLiteContext();
-  const [query, setQuery] = useState('');
-  const [chapterFilter, setChapterFilter] = useState<string | null>(null);
   const [chapters, setChapters] = useState<EntitySummary[]>([]);
   const [results, setResults] = useState<EntitySummary[]>([]);
+  const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
   const [searchedQuery, setSearchedQuery] = useState('');
   const [error, setError] = useState(false);
 
@@ -78,11 +85,13 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
       try {
         const next = await searchCatalog(db, query, chapterFilter);
         if (!active) return;
-        setResults(next);
+        setResults(next.items);
+        setCorrectedQuery(next.correctedQuery);
         setError(false);
       } catch {
         if (!active) return;
         setResults([]);
+        setCorrectedQuery(null);
         setError(true);
       }
       setSearchedQuery(query);
@@ -126,12 +135,13 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
               nativeID="search-cie11"
               value={query}
               onChangeText={setQuery}
-              placeholder="Buscar código (ej. 5A11, BA00), diagnóstico o sigla..."
+              placeholder="Código, diagnóstico o sigla"
               placeholderTextColor={palette.textMuted}
               style={[styles.searchInput, { color: palette.textPrimary }]}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
+              maxFontSizeMultiplier={FONT_MULTIPLIERS.chrome}
               accessibilityLabel="Buscar código, diagnóstico o sigla en CIE-11"
             />
             {query.length > 0 && (
@@ -148,11 +158,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
 
           {/* Sugerencias rápidas cuando el buscador está vacío */}
           {!hasQuery && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
+            <View style={styles.chipsRow}>
               {QUICK_SUGGESTIONS.map((term) => (
                 <Pressable
                   key={term}
@@ -175,7 +181,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
                   </Text>
                 </Pressable>
               ))}
-            </ScrollView>
+            </View>
           )}
 
           {/* Filtro por capítulo con forma geométrica + número */}
@@ -253,14 +259,24 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
             hasQuery && results.length > 0 ? (
-              <Text
-                style={[styles.resultCountText, { color: palette.textMuted }]}
-                maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
-              >
-                {results.length === RESULTS
-                  ? `Primeros ${RESULTS} resultados · CIE-11 2026-01 completa`
-                  : `${results.length} ${results.length === 1 ? 'resultado' : 'resultados'} · CIE-11 2026-01 completa`}
-              </Text>
+              <View>
+                {correctedQuery ? (
+                  <Text
+                    style={[styles.correctionText, { color: palette.textPrimary }]}
+                    maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+                  >
+                    Sin coincidencias para «{searchedQuery.trim()}». Resultados de «{correctedQuery}»:
+                  </Text>
+                ) : null}
+                <Text
+                  style={[styles.resultCountText, { color: palette.textMuted }]}
+                  maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                >
+                  {results.length === RESULTS
+                    ? `Primeros ${RESULTS} resultados · CIE-11 2026-01 completa`
+                    : `${results.length} ${results.length === 1 ? 'resultado' : 'resultados'} · CIE-11 2026-01 completa`}
+                </Text>
+              </View>
             ) : undefined
           }
           ListEmptyComponent={
@@ -321,7 +337,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
               <EntityRow
                 entity={item}
                 palette={palette}
-                highlightQuery={query}
+                highlightQuery={correctedQuery ?? query}
                 subtitle={`Cap. ${item.chapter} · ${shortTitle}`}
                 onPress={() => onOpenEntity(item.id)}
                 trailing={
@@ -394,8 +410,9 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
   },
   chipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: SPACING.sm,
-    paddingRight: SPACING.sm,
   },
   quickChip: {
     minHeight: TOUCH_TARGET_MIN,
@@ -426,6 +443,13 @@ const styles = StyleSheet.create({
     fontFamily: FONT_KEYS.sansBold,
     fontWeight: 'normal',
     fontSize: 13,
+  },
+  correctionText: {
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 14,
+    lineHeight: 20,
+    paddingBottom: SPACING.sm,
   },
   resultCountText: {
     fontFamily: FONT_KEYS.sansBold,
