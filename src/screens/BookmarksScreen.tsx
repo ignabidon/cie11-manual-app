@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSQLiteContext } from 'expo-sqlite';
-import { EmptyStateArtwork } from '../components/art/AtelierArtworks';
+import { BookmarksBanner, EmptyStateArtwork } from '../components/art/AtelierArtworks';
 import { FamilyShapeMark } from '../components/art/FamilyShapeMark';
 import { CHAPTER_STYLES } from '../data/chapterStyles';
 import { getByCodes } from '../services/catalog';
@@ -64,12 +64,14 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
       contentContainerStyle={styles.scrollContent}
     >
       <View style={styles.inner}>
-        <Text
-          style={[styles.pageTitle, { color: palette.textPrimary }]}
-          maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
-        >
-          Guardados e historial
-        </Text>
+        <BookmarksBanner palette={palette} height={88} />
+        <View style={styles.bodyPad}>
+          <Text
+            style={[styles.pageTitle, { color: palette.textPrimary }]}
+            maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+          >
+            Guardados e historial
+          </Text>
 
         {/* Diagnósticos guardados */}
         <View style={styles.sectionHeader}>
@@ -253,6 +255,7 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
             );
           })
         )}
+        </View>
       </View>
     </ScrollView>
   );
@@ -263,13 +266,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: SPACING.lg,
     paddingBottom: SPACING.xxxl,
     alignItems: 'center',
   },
   inner: {
     width: '100%',
     maxWidth: CONTENT_MAX_WIDTH,
+  },
+  bodyPad: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
     gap: SPACING.sm,
   },
   pageTitle: {

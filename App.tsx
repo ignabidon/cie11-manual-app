@@ -47,7 +47,7 @@ import {
 } from './src/theme';
 import { Entity, EntitySummary, RecentConsultation } from './src/types/icd11';
 
-type TabKey = 'home' | 'search' | 'chapters' | 'bookmarks';
+type TabKey = 'home' | 'chapters' | 'search' | 'bookmarks';
 
 const DATABASE_ASSET = { assetId: require('./assets/cie11-mms-es.db') };
 
@@ -155,8 +155,8 @@ function MainAppContent({
     activeIcon: keyof typeof Ionicons.glyphMap;
   }> = [
     { key: 'home', label: 'Inicio', icon: 'home-outline', activeIcon: 'home' },
-    { key: 'search', label: 'Buscar', icon: 'search-outline', activeIcon: 'search' },
     { key: 'chapters', label: 'Capítulos', icon: 'library-outline', activeIcon: 'library' },
+    { key: 'search', label: 'Buscar', icon: 'search-outline', activeIcon: 'search' },
     { key: 'bookmarks', label: 'Guardados', icon: 'bookmark-outline', activeIcon: 'bookmark' },
   ];
 

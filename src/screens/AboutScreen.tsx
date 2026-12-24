@@ -34,6 +34,10 @@ const SECTIONS = [
     title: 'Agregados de la app',
     body: 'Los nombres cortos de los capítulos, los acentos de color por capítulo, los nombres de los ejes de postcoordinación y la búsqueda por siglas son propios de esta app, no de la OMS.',
   },
+  {
+    title: 'Autoría y créditos',
+    body: 'Idea, desarrollo y curaduría de la aplicación: Psi. Ignacio Lasarte.',
+  },
 ];
 
 export const AboutScreen: React.FC<AboutScreenProps> = ({ palette, onBack }) => (

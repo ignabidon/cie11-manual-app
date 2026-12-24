@@ -180,6 +180,55 @@ export const ChaptersGalleryBanner: React.FC<BaseArtProps & { height?: number }>
   );
 };
 
+/**
+ * «Estante de luz» — Franja panorámica de la pestaña Guardados (88 dp),
+ * a la misma altura que Capítulos y Buscar.
+ */
+export const BookmarksBanner: React.FC<BaseArtProps & { height?: number }> = ({
+  palette,
+  height = 88,
+}) => {
+  const cobalto = getFamilySlice(getFamilyById('cobalto'), palette.mode);
+  const teal = getFamilySlice(getFamilyById('teal'), palette.mode);
+  const coral = getFamilySlice(getFamilyById('coral'), palette.mode);
+  const ocre = getFamilySlice(getFamilyById('ocre'), palette.mode);
+
+  return (
+    <View
+      style={[styles.frame, { height, backgroundColor: palette.surfaceMuted }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 390 88"
+        preserveAspectRatio="xMidYMid slice"
+      >
+        <Rect width="390" height="88" fill={palette.surfaceMuted} />
+        <Polygon points="0,88 0,14 142,0 198,88" fill={palette.artSand} fillOpacity="0.92" />
+        <Polygon points="142,0 264,22 238,88 198,88" fill={teal.accent} fillOpacity="0.82" />
+        <Polygon points="264,22 390,0 390,88 238,88" fill={cobalto.accent} fillOpacity="0.88" />
+        <Polygon points="0,88 86,28 148,88" fill={coral.accent} fillOpacity="0.72" />
+        <Polygon points="300,88 390,34 390,88" fill={ocre.soft} fillOpacity="0.65" />
+        <Circle cx="108" cy="26" r="12" fill={palette.artSun} fillOpacity="0.95" />
+        {/* Silueta de marcapáginas arquitectónico */}
+        <Path
+          d="M276 16H306V74L291 61L276 74Z"
+          fill={palette.artSkyLight}
+          stroke={palette.artLine}
+          strokeWidth="1.2"
+        />
+        <G stroke={palette.artLine} strokeWidth="1" opacity="0.38" fill="none">
+          <Path d="M0 14L198 88" />
+          <Path d="M142 0L238 88" />
+          <Path d="M390 0L238 88" />
+        </G>
+      </Svg>
+    </View>
+  );
+};
+
 interface ChapterFamilyArtworkProps extends BaseArtProps {
   familyId: FamilyId;
   /** 'header' = 126 dp para capítulo; 'vignette' = 58 dp para búsqueda y ficha */
