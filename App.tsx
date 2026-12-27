@@ -30,6 +30,7 @@ import { SearchScreen } from './src/screens/SearchScreen';
 import { DATABASE_NAME, getByCodes, getEntity } from './src/services/catalog';
 import {
   loadBookmarkCodes,
+  clearRecentConsultations,
   loadRecentConsultations,
   recordRecentConsultation,
   removeLegacyApiData,
@@ -148,6 +149,15 @@ function MainAppContent({
       : [code, ...bookmarkCodes];
     setBookmarkCodes(next);
     await saveBookmarkCodes(next);
+  };
+
+  const handleClearRecent = async () => {
+    try {
+      await clearRecentConsultations();
+      setRecentList([]);
+    } catch {
+      setNavigationNotice('No se pudo borrar el historial. Pruebe de nuevo.');
+    }
   };
 
   const handleSelectTab = (tab: TabKey) => {
@@ -323,6 +333,7 @@ function MainAppContent({
                 palette={palette}
                 bookmarkCodes={bookmarkCodes}
                 recentConsultations={recentList}
+                onClearRecent={handleClearRecent}
                 onOpenCode={handleOpenCode}
                 onToggleBookmark={handleToggleBookmark}
               />

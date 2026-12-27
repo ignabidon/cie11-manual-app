@@ -28,6 +28,7 @@ interface BookmarksScreenProps {
   palette: AppPalette;
   bookmarkCodes: string[];
   recentConsultations: RecentConsultation[];
+  onClearRecent: () => void;
   onOpenCode: (code: string) => void;
   onToggleBookmark: (code: string) => void;
 }
@@ -36,10 +37,12 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
   palette,
   bookmarkCodes,
   recentConsultations,
+  onClearRecent,
   onOpenCode,
   onToggleBookmark,
 }) => {
   const db = useSQLiteContext();
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [saved, setSaved] = useState<Record<string, EntitySummary>>({});
 
   useEffect(() => {
@@ -180,6 +183,58 @@ export const BookmarksScreen: React.FC<BookmarksScreenProps> = ({
           </Text>
         </View>
 
+        {recentConsultations.length > 0 && (
+          <View style={styles.clearRow}>
+            {confirmingClear && (
+              <Text
+                style={[styles.clearQuestion, { color: palette.textPrimary }]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+              >
+                ¿Borrar todo el historial?
+              </Text>
+            )}
+            {confirmingClear && (
+              <Pressable
+                onPress={() => setConfirmingClear(false)}
+                style={[styles.clearBtn, { borderColor: palette.borderStrong }]}
+                accessibilityRole="button"
+                accessibilityLabel="Cancelar y conservar el historial"
+              >
+                <Text
+                  style={[styles.clearBtnText, { color: palette.textPrimary }]}
+                  maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+                >
+                  Cancelar
+                </Text>
+              </Pressable>
+            )}
+            <Pressable
+              onPress={() => {
+                if (confirmingClear) onClearRecent();
+                setConfirmingClear(!confirmingClear);
+              }}
+              style={[
+                styles.clearBtn,
+                confirmingClear
+                  ? { backgroundColor: palette.dangerBg, borderColor: palette.dangerBorder }
+                  : { borderColor: palette.borderStrong },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={confirmingClear ? 'Confirmar y borrar el historial' : 'Borrar historial'}
+            >
+              <Text
+                style={[
+                  styles.clearBtnText,
+                  { color: confirmingClear ? palette.dangerText : palette.primary },
+                ]}
+                maxFontSizeMultiplier={FONT_MULTIPLIERS.badge}
+              >
+                {confirmingClear ? 'Borrar' : 'Borrar historial'}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
         {recentConsultations.length === 0 ? (
           <View
             style={[
@@ -295,6 +350,29 @@ const styles = StyleSheet.create({
     fontFamily: FONT_KEYS.sansBold,
     fontWeight: 'normal',
     fontSize: 16,
+  },
+  clearRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  clearQuestion: {
+    fontFamily: FONT_KEYS.sans,
+    fontWeight: 'normal',
+    fontSize: 14,
+  },
+  clearBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+  },
+  clearBtnText: {
+    fontFamily: FONT_KEYS.sansBold,
+    fontWeight: 'normal',
+    fontSize: 14,
   },
   emptyBox: {
     borderRadius: RADII.lg,

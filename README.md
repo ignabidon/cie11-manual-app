@@ -33,7 +33,10 @@ Al cambiar de versión, actualice también `DATABASE_NAME` en `src/services/cata
 ## Fuente y licencia de los datos
 Clasificación Internacional de Enfermedades, 11.ª revisión (CIE-11), Organización Mundial de la Salud (OMS), 2026, https://icd.who.int. Licencia [CC BY-ND 3.0 IGO](https://icd.who.int/en/docs/ICD11-license.pdf): el contenido de la OMS no se puede modificar. La licencia MIT de este repositorio se aplica solo al código y a los recursos visuales propios.
 
-La OMS no avala esta app. Es una herramienta de consulta y no reemplaza el criterio profesional.
+La OMS no avala esta app. No es un producto médico: no diagnostica, trata, cura ni previene enfermedades, y no reemplaza el criterio profesional.
+
+## Privacidad
+La app no envía datos a nadie: los guardados y el historial quedan en el dispositivo. Política completa: https://ignabidon.github.io/cie11-manual-app/privacidad.html (se edita en `scripts/pwa/privacidad.html`).
 
 ## Instalar en el teléfono (sin consola, sin tiendas)
 
