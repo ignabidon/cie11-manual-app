@@ -7,8 +7,8 @@ const docsDir = resolve(root, 'docs');
 const base = '/cie11-manual-app/';
 const indexHtmlPath = resolve(docsDir, 'index.html');
 
-// 1) Iconos de la PWA
-for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']) {
+// 1) Iconos de la PWA y política de privacidad
+for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'privacidad.html']) {
   copyFileSync(resolve(root, 'scripts', 'pwa', f), resolve(docsDir, f));
 }
 writeFileSync(resolve(docsDir, '.nojekyll'), '');

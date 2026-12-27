@@ -47,6 +47,10 @@ export async function recordRecentConsultation(entry: Omit<RecentConsultation, '
   return next;
 }
 
+export async function clearRecentConsultations(): Promise<void> {
+  await AsyncStorage.removeItem(KEYS.RECENT);
+}
+
 /** Borra lo que guardaban versiones previas: la clave de la API de la OMS, sin cifrar, y su caché. */
 export async function removeLegacyApiData(): Promise<void> {
   try {

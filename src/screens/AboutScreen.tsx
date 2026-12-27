@@ -17,6 +17,7 @@ interface AboutScreenProps {
 }
 
 const LINKS = [
+  { label: 'Política de privacidad', url: 'https://ignabidon.github.io/cie11-manual-app/privacidad.html' },
   { label: 'CIE-11 en el sitio de la OMS', url: 'https://icd.who.int/browse/2026-01/mms/es' },
   { label: 'Licencia de la CIE-11 (CC BY-ND 3.0 IGO)', url: 'https://icd.who.int/en/docs/ICD11-license.pdf' },
 ];
@@ -32,7 +33,11 @@ const SECTIONS = [
   },
   {
     title: 'Agregados de la app',
-    body: 'Los nombres cortos de los capítulos, los acentos de color por capítulo, los nombres de los ejes de postcoordinación y la búsqueda por siglas son propios de esta app, no de la OMS.',
+    body: 'Los nombres cortos de los capítulos, los acentos de color por capítulo, los nombres de los ejes de postcoordinación y la búsqueda por siglas, sinónimos y expresiones de uso común («miedo a volar») son propios de esta app, no de la OMS. Ayudan a encontrar un código; no sugieren un diagnóstico.',
+  },
+  {
+    title: 'Privacidad',
+    body: 'La app no tiene cuentas, publicidad ni estadísticas de uso, y no envía sus búsquedas ni sus guardados a nadie. Los códigos guardados y las últimas 20 consultas quedan solo en este dispositivo. Puede borrar el historial en «Guardados».',
   },
   {
     title: 'Autoría y créditos',
@@ -106,18 +111,24 @@ export const AboutScreen: React.FC<AboutScreenProps> = ({ palette, onBack }) => 
             style={[styles.title, { color: palette.warningText }]}
             maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
           >
-            Aviso de independencia y uso clínico
+            Aviso médico y de independencia
           </Text>
         </View>
         <Text
           style={[styles.body, { color: palette.warningText }]}
           maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
         >
-          Esta app es independiente: la OMS no la avala ni la revisó. Es una herramienta de consulta y no reemplaza el criterio profesional. Verifique los códigos en el sitio de la OMS antes de un uso oficial.
+          Esta app no es un producto médico: no diagnostica, trata, cura ni previene enfermedades. Es una herramienta de consulta y no reemplaza el criterio profesional. Ante un problema de salud, consulte a un profesional.
+        </Text>
+        <Text
+          style={[styles.body, { color: palette.warningText }]}
+          maxFontSizeMultiplier={FONT_MULTIPLIERS.body}
+        >
+          Es independiente: la OMS no la avala ni la revisó. Verifique los códigos en el sitio de la OMS antes de un uso oficial.
         </Text>
       </View>
 
-      {/* Enlaces oficiales OMS (>= 48 dp) */}
+      {/* Privacidad y enlaces oficiales OMS (>= 48 dp) */}
       <View style={styles.linksGroup}>
         {LINKS.map((link) => (
           <Pressable
