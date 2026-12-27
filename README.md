@@ -4,7 +4,7 @@ App móvil (React Native + Expo + TypeScript) para consultar la **CIE-11 complet
 
 ## Funcionalidades
 - Los **28 capítulos oficiales de la CIE-11 MMS 2026-01 (OMS)** incluidos en base SQLite local (`assets/cie11-mms-es.db`), agrupados en **8 familias cromáticas** con forma geométrica asociada y contraste WCAG AA en modo claro y oscuro.
-- **Búsqueda sin conexión** por código, diagnóstico, términos del índice y siglas frecuentes, sin distinguir acentos.
+- **Búsqueda sin conexión** por código, diagnóstico, términos del índice, siglas y expresiones de uso común («miedo a volar»), sin distinguir acentos.
 - **Navegación jerárquica completa** por capítulos, bloques, agrupaciones, categorías y subcategorías.
 - **Ficha clínica completa**: definición, descripción ampliada, notas de codificación, inclusiones, exclusiones y referencias cruzadas navegables.
 - **Constructor oficial de códigos compuestos (`&`, `/`)** con búsqueda y navegación de todos los ejes y valores admitidos por cada código.
@@ -17,6 +17,9 @@ npx expo start      # Expo Go (Android / iOS)
 npm run web
 ```
 La versión web usa `expo-sqlite` sobre WebAssembly/OPFS y requiere aislamiento de origen cruzado (`Cross-Origin-Embedder-Policy` + `Cross-Origin-Opener-Policy`). En desarrollo las agrega `metro.config.js`; en alojamientos estáticos como GitHub Pages (`docs/`) las habilita `coi-serviceworker.js`.
+
+## Expresiones de búsqueda
+Las expresiones de uso común y sus códigos están en `src/data/searchPhrases.ts`. Después de cambiarlas o de actualizar los datos, `npm run check:search` (Node 22.18 o posterior) comprueba que cada código exista y que cada expresión lo encuentre.
 
 ## Actualizar los datos
 La base `assets/cie11-mms-es.db` se genera desde el contenedor oficial de la OMS (requiere Docker y Node 22.13 o posterior):

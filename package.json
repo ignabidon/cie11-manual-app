@@ -28,7 +28,8 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "check:search": "node --no-warnings scripts/check-search.mjs"
   },
   "private": true
 }
