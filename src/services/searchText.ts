@@ -1,3 +1,5 @@
+import { SEARCH_PHRASES, WORD_SYNONYMS } from '../data/searchPhrases';
+
 export function normalizeText(value: string): string {
   return value
     .normalize('NFD')
@@ -61,21 +63,58 @@ const ALTERNATIVES: Record<string, string[]> = {
 /** Búsquedas a realizar, en orden de prioridad: primero las equivalentes, después la escrita. */
 export function getQueries(query: string): string[] {
   const normalized = normalizeText(query);
-  const key = normalized.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
-  return [...(Object.hasOwn(ALTERNATIVES, key) ? ALTERNATIVES[key] : []), normalized];
+  const words = normalized.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const key = words.join(' ');
+  const replaced = words
+    .map((word) => (Object.hasOwn(WORD_SYNONYMS, word) ? WORD_SYNONYMS[word] : word))
+    .join(' ');
+  return [
+    ...(Object.hasOwn(ALTERNATIVES, key) ? ALTERNATIVES[key] : []),
+    ...(replaced === key ? [] : [replaced]),
+    normalized,
+  ];
 }
 
-/** Nombre de uso clínico que empieza con lo escrito («ludopat» → «ludopatia»). */
+/** Palabras con las que se compara una expresión: sin artículos, acentos ni plurales en «s». */
+function getPhraseWords(text: string): string[] {
+  return getSearchWords(normalizeText(text)).map((word) =>
+    word.length > 3 ? word.replace(/s$/, '') : word
+  );
+}
+
+const PHRASES = SEARCH_PHRASES.flatMap(({ codes, phrases }) =>
+  phrases.map((phrase) => ({ codes, phrase, words: getPhraseWords(phrase) }))
+);
+const PHRASES_BY_KEY = new Map(PHRASES.map((item) => [item.words.join(' '), item]));
+
+/** Códigos de una expresión de uso común («miedo a volar»), del más al menos pertinente. */
+export function getPhraseCodes(query: string): string[] {
+  return PHRASES_BY_KEY.get(getPhraseWords(query).join(' '))?.codes ?? [];
+}
+
+/** La expresión más larga contenida en lo escrito («mi hijo tiene miedo a volar»). */
+export function findPhrase(query: string): string | undefined {
+  const words = new Set(getPhraseWords(query));
+  return PHRASES.filter(
+    (item) => item.words.length > 1 && item.words.every((word) => words.has(word))
+  ).sort((a, b) => b.words.length - a.words.length)[0]?.phrase;
+}
+
+/** Nombre de uso común que empieza con lo escrito («ludopat» → «ludopatia»). */
 export function completeAlternative(query: string): string | undefined {
   const normalized = normalizeText(query);
-  return normalized.length < 4
-    ? undefined
-    : Object.keys(ALTERNATIVES).find((key) => key.startsWith(normalized));
+  if (normalized.length < 4) return undefined;
+  return (
+    Object.keys(ALTERNATIVES).find((key) => key.startsWith(normalized)) ??
+    PHRASES.find(({ phrase }) => normalizeText(phrase).startsWith(normalized))?.phrase
+  );
 }
 
-const SINGLE_WORD_ALTERNATIVES = Object.keys(ALTERNATIVES).filter(
-  (key) => key.length > 4 && !key.includes(' ')
-);
+const SINGLE_WORD_ALTERNATIVES = [
+  ...Object.keys(ALTERNATIVES),
+  ...Object.keys(WORD_SYNONYMS),
+  ...PHRASES.map(({ phrase }) => normalizeText(phrase)),
+].filter((key) => key.length > 4 && !key.includes(' '));
 
 /** Distancia de edición (con letras vecinas invertidas), o `max + 1` si la supera. */
 function editDistance(a: string, b: string, max: number): number {

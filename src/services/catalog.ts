@@ -1,5 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import {
+import type {
   AxisOption,
   Entity,
   EntityKind,
@@ -10,6 +10,8 @@ import {
 } from '../types/icd11';
 import {
   completeAlternative,
+  findPhrase,
+  getPhraseCodes,
   getQueries,
   getSearchWords,
   getSimilarWords,
@@ -166,7 +168,8 @@ export async function searchCatalog(
   const items = await searchQueries(db, trimmed, chapter);
   if (items.length > 0) return { items, correctedQuery: null };
 
-  const correctedQuery = completeAlternative(trimmed) ?? (await correctSpelling(db, trimmed));
+  const correctedQuery =
+    completeAlternative(trimmed) ?? findPhrase(trimmed) ?? (await correctSpelling(db, trimmed));
   if (!correctedQuery) return { items, correctedQuery: null };
   const corrected = await searchQueries(db, correctedQuery, chapter);
   return { items: corrected, correctedQuery: corrected.length > 0 ? correctedQuery : null };
@@ -179,9 +182,15 @@ async function searchQueries(
 ): Promise<EntitySummary[]> {
   const found = new Map<number, EntitySummary>();
   const queries = getQueries(query);
+  const phraseCodes = getPhraseCodes(query);
+  const phraseItems = await getByCodes(db, phraseCodes);
+  for (const code of phraseCodes) {
+    const item = phraseItems.find((entity) => entity.code === code);
+    if (item && (chapter === null || item.chapter === chapter)) found.set(item.id, item);
+  }
   for (const [i, normalized] of queries.entries()) {
     // Una equivalencia nombra un diagnóstico: no alcanza con que aparezca en una definición.
-    const minWeight = i < queries.length - 1 ? TERM_WEIGHT : 1;
+    const minWeight = i < queries.length - 1 || phraseCodes.length > 0 ? TERM_WEIGHT : 1;
     for (const item of await searchWords(db, normalized, chapter, minWeight)) {
       if (!found.has(item.id)) found.set(item.id, item);
     }
